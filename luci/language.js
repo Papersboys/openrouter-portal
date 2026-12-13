@@ -12,6 +12,7 @@ const orbitChinese=new Map(Object.entries({
     'This is the round trip to each device on your home network. A device can ignore ping and still be online.':'这是家庭网络内到各设备的往返时间。即使设备不响应 Ping，也可能仍然在线。',
     'Smart Queue Management (SQM) limits traffic on a network interface. For one device, open Devices and choose Manage to set limits or pause internet access.':'智能队列管理（SQM）用于限制整个网络接口的流量。如需为单台设备限速或暂停上网，请在“设备”页面选择“管理”。',
     'No interface limits reported.':'未检测到接口限速配置。',
+    'Lock snapshot':'锁定快照','Exit demo':'退出演示',
     'Settings':'设置','Live router':'实时路由器','Device list defaults':'设备列表默认设置','Show':'显示范围','Sort by':'排序方式',
     'Router readings refresh every five seconds. Device actions can change your network.':'每 5 秒刷新一次路由器数据。设备操作可能更改实际网络。',
     'Offline preview. Device controls and failover are simulated.':'离线预览。设备控制和故障切换均为模拟操作。',
@@ -247,7 +248,7 @@ function orbitTranslate(text){
 // Orbit renders dynamic HTML inside two shadow roots. Keep the original strings
 // on the nodes so a language change preserves filters, focus and pending edits.
 function orbitLanguage(root,standalone){
-    let zh=/^zh/i.test(navigator.language);
+    let zh=standalone?document.documentElement.lang==='zh-CN':/^zh/i.test(navigator.language);
     try{const saved=localStorage.getItem('orbit.language');if(saved)zh=saved==='zh-CN'}catch{}
     const originals=new WeakMap(),watched=new WeakSet();
     const button=root.querySelector('#language');

@@ -148,7 +148,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     .vpnPage #vpnReview .row{margin:7px 0}.vpnPage #vpnReview h3{margin-top:0}
     #applyVpn,#reviewVpn:not(:disabled){color:#052a25;background:#62ddc6}
     @container(max-width:425px){.top nav button{font-size:11px;padding:0 1px}}
-    #settings{font-size:13px;display:flex;align-items:center;gap:5px;padding:6px 9px}
+    #leave,#settings{font-size:13px;display:flex;align-items:center;gap:5px;padding:6px 9px}
     #settings svg{height:16px;width:16px;background:none}
     .settingsGrid{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin-top:20px}
     .settingsGrid section{padding:18px;border:1px solid #2c3d55;background:#101b2b;border-radius:15px;min-width:0;overflow-wrap:anywhere}
@@ -159,10 +159,11 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     .modeTag{color:#88e8d3;background:#133334;padding:5px 10px;border-radius:8px;font-size:12px}
     @container(max-width:1180px){.top{flex-wrap:wrap;gap:6px;padding-top:12px}.top nav{order:3;width:100%;justify-content:space-between}.top nav button{min-height:45px}}
     @container(max-width:690px){.settingsGrid{grid-template-columns:1fr}.settingsGrid section{padding:14px}}
-    @container(max-width:540px){.top #stamp{order:2;max-width:100%;width:100%;margin:3px 0}.top #language{margin-left:auto}.top #settings{font-size:12px}}
+    @container(max-width:540px){.top #stamp{order:2;max-width:100%;width:100%;margin:3px 0}.top #language{margin-left:auto}.top #settings,.top #leave{font-size:12px;padding:6px}}
     </style><article class="${url?'embedded':''}">
     <header class=top><div class=brand><svg aria-hidden="true" viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="12" stroke="#52e5cf" stroke-width="4"/><ellipse cx="18" cy="18" rx="19" ry="6" transform="rotate(-37 18 18)" stroke="#949fff" stroke-width="2"/><circle cx="30" cy="8" r="3" fill="white"/></svg>Orbit</div>
-    <nav aria-label="Primary"></nav><small id=stamp></small><button type=button id=language translate=no>中文</button><button id=settings><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h5m4 0h9M3 18h10m4 0h4"/><circle cx="10" cy="6" r="2.5"/><circle cx="15" cy="18" r="2.5"/></svg>Settings</button></header>
+    <nav aria-label="Primary"></nav><small id=stamp></small><button type=button id=language translate=no>中文</button><button id=settings><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h5m4 0h9M3 18h10m4 0h4"/><circle cx="10" cy="6" r="2.5"/><circle cx="15" cy="18" r="2.5"/></svg>Settings</button>
+    ${url?'':'<button type=button id=leave>'+(snapshotLabel?'Lock snapshot':'Exit demo')+'</button>'}</header>
     <div id=routerHead hidden><h2>Router</h2><p id=board></p><nav id=routerNav aria-label="Router tools"></nav></div>
     <input hidden placeholder="Search leases by host, IP or MAC" aria-label="Search leases">
     <div id=body></div><div id=tools></div></article>`;
@@ -178,6 +179,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     };
     const vpn=vpnView({send,live:!!url,esc,choose});
     const settings=orbitSettings({get,choose,probe,url,snapshotLabel,esc,limit});
+    if(!url)get('#leave').onclick=()=>location.reload();
     get('#settings').onclick=()=>choose(10);
     const vitals=performancePanel(root,probe,!!url);
     const map=networkMap({root,vitals,esc,choose,history,mbps,live:!!url,storageKey:'orbit.map.'+(url?'live':snapshotLabel?'snapshot':'demo')});

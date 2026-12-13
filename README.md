@@ -2,7 +2,7 @@
 
 Orbit is a network dashboard for the GL.iNet Flint 2 (GL-MT6000) and TP-Link Deco mesh systems. Select a room to see which devices use its Deco, how much traffic they’re moving, and which internet links are up.
 
-**Version 0.17 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
+**Version 0.18 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
 
 ## English / 简体中文
 
@@ -10,9 +10,17 @@ Choose **中文** or **English** in the dashboard header. Orbit starts in Simpli
 
 打开 [离线演示](preview/index.html)，点击右上角的 **中文** 即可切换语言。选择房间可查看连接到该 Deco 的设备、下载和上传速率。演示中的限速、暂停上网和加速操作均为模拟，不会更改路由器设置。
 
+## Sign in to Orbit / 登录 Orbit
+
+- **Router** — After installing the package, open `https://<router>:<LuCI HTTPS port>/orbit/` on your LAN. Use the existing LuCI username and password. The page posts directly to [LuCI](https://github.com/openwrt/luci/blob/openwrt-21.02/modules/luci-base/luasrc/dispatcher.lua) on the same origin. LuCI handles authentication, errors and logout. Use its menu to sign out. The Orbit form stays disabled on plain HTTP and inside frames.
+- **Private snapshot** — Open an encrypted export and paste its separate snapshot key. Choose **Lock snapshot** to close the local view. Keep the key apart from the HTML file. Only the new export is encrypted. Earlier files and browser preferences such as edited room labels remain unchanged.
+- **Offline demo** — Choose **Enter demo** to explore sample data without credentials. **Exit demo** returns to the welcome page.
+
+安装后，请通过局域网内 LuCI 的 HTTPS 地址打开 `/orbit/`，使用已有的 LuCI 账号和密码登录，完成后从 LuCI 菜单退出。打开加密快照时，请使用单独保存的快照密钥，查看后点击**锁定快照**。旧版快照和浏览器保存的房间名称不会自动加密。点击**进入演示**即可免密查看示例数据。
+
 ## Try it offline
 
-Clone the repository and open [preview/index.html](preview/index.html) in a modern browser. The file includes all assets and sample data. You can use it without a router, credentials, or a build step.
+Clone the repository and open [preview/index.html](preview/index.html) in a modern browser. Choose **Enter demo**. The file includes all assets and sample data. You can use it without a router, credentials, or a build step.
 
 ```sh
 git clone https://github.com/Papersboys/openrouter-portal.git
@@ -113,11 +121,13 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.17.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.18.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
-The JavaScript checks cover package contents, permissions, mocked LuCI polling, counter handling, chart inspection, failover, and device dialogs. The Python tests cover Deco client matching and router policy handling with simulated responses.
+The JavaScript checks cover login form behavior, package contents, permissions, mocked LuCI polling, counter handling, chart inspection, failover, and device dialogs. The Python tests cover Deco client matching and router policy handling with simulated responses.
+
+The optional [snapshot exporter](luci/standalone.py) and its round-trip test require Python’s `cryptography` package. The exporter encrypts the saved data with AES-256-GCM using a random IV and a key derived with PBKDF2-HMAC-SHA256 (600,000 iterations and a random salt). Use an independently generated random key for each export. Decryption runs locally with Web Crypto.
 
 ## Run on the router
 
@@ -142,7 +152,7 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.17.0-1_all.ipk
+opkg install /tmp/luci-app-orbit_0.18.0-1_all.ipk
 ```
 
 Sign in to LuCI and open **Status → Orbit**. The panel polls every five seconds while open and keeps up to 61 samples per interface and 30 link transitions in browser memory. If the menu is missing, check LuCI menu registration and rpcd permissions.

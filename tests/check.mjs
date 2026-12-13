@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.17.0-1_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.18.0-1_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 const acl=JSON.parse(extract(files,'usr/share/rpcd/acl.d/luci-app-orbit.json'))['luci-app-orbit'];
@@ -288,3 +288,43 @@ assert.match(decoBadge(models['Family Room'],String),/X60 · v4.0.*title="1.7.1 
 assert.doesNotMatch(decoBadge(undefined,String),/mainBadge|fwTag|undefined/);
 assert.equal(translate('Main Deco'),'主 Deco');
 console.log('Controller role, model grouping, hardware revisions and firmware badges passed');
+
+const login=extract(files,'www/orbit/index.html').toString();
+assert.match(login,/data-mode="router"/);
+assert.match(login,/form-action 'self'/);
+assert.match(login,/<form id="access" method="post" hidden>/);
+assert(!login.includes('function orbitPanel')&&!login.includes('function sampleDevices'));
+const startLogin=new Function('document','window','location','navigator','localStorage',
+    login.split('<script>')[1].split('</script>')[0]);
+function routerForm(protocol,framed=false){
+    const fields={}, handlers={}, stored={};
+    const win={addEventListener:(event,handler)=>handlers[event]=handler};
+    win.top=framed?{}:win;
+    win.self=win;
+    startLogin({
+        body:{dataset:{mode:'router'}},documentElement:{},
+        getElementById:id=>fields[id]??={hidden:true,disabled:true,type:'password',setAttribute(k,v){this[k]=v}}
+    },win,{protocol},{language:'en'},{getItem:k=>stored[k],setItem:(k,v)=>stored[k]=v});
+    return {fields,handlers,stored};
+}
+for(const fallback of [routerForm('http:'),routerForm('https:',true)]){
+    assert(fallback.fields.access.hidden && fallback.fields.secret.disabled);
+    assert(!fallback.fields.access.action);
+}
+const {fields:entry,handlers:events18,stored:preferences}=routerForm('https:');
+assert.equal(entry.access.action,'/cgi-bin/luci/admin/status/orbit');
+assert(!entry.access.hidden && !entry.account.disabled && !entry.secret.disabled);
+assert.equal(entry.account.name,'luci_username');
+assert.equal(entry.secret.name,'luci_password');
+entry.secret.value='sample-credential';
+entry.reveal.onclick();
+assert.equal(entry.secret.type,'text');
+entry.locale.onclick();
+assert.equal(entry.action.textContent,'登录');
+await entry.access.onsubmit({preventDefault:()=>assert.fail('Expected native form post')});
+assert.equal(entry.secret.type,'password');
+assert.equal(entry.secret.value,'sample-credential');
+events18.pagehide();
+assert.equal(entry.secret.value,'');
+assert.deepEqual(preferences,{'orbit.language':'zh-CN'});
+console.log('Bilingual sign-in, HTTPS restrictions, native LuCI post and password clearing passed');

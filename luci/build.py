@@ -1,6 +1,7 @@
 """Build an architecture-independent opkg archive and synchronize the offline preview."""
 import gzip, io, json, tarfile, hashlib
 from pathlib import Path
+from standalone import router_login
 
 base=Path(__file__).resolve().parent
 clients=(base/'controls.js').read_text()+(base/'devices.js').read_text()
@@ -17,7 +18,8 @@ menu={'admin/status/orbit':dict(title='Orbit',order=9,action=dict(type='view',pa
 acl={name:dict(description='Read Orbit network status',read=dict(
     ubus={'system':['board','info'],'network.interface':['dump'],'luci-rpc':['getNetworkDevices','getDHCPLeases'],'uci':['get'],'file':['read']},file={'/tmp/orbit-clients.json':['read']},
     uci=['sqm']))}
-files={'usr/lib/lua/luci/controller/orbit.lua':(base/'controller.lua').read_bytes(),
+files={'www/orbit/index.html':router_login().encode(),
+       'usr/lib/lua/luci/controller/orbit.lua':(base/'controller.lua').read_bytes(),
        'usr/share/orbit/vpn.py':(base.parent/'collector/vpn.py').read_bytes(),
        'usr/share/orbit/boost.py':(base.parent/'collector/boost.py').read_bytes(),
        'usr/share/orbit/controls.py':(base.parent/'collector/controls.py').read_bytes(),
@@ -36,7 +38,7 @@ def archive(entries):
     return gzip.compress(buf.getvalue(),mtime=0)
 
 control=f"""Package: {name}
-Version: 0.17.0-1
+Version: 0.18.0-1
 Architecture: all
 Depends: luci-base, rpcd-mod-luci
 Maintainer: Papersboys
@@ -45,7 +47,7 @@ Installed-Size: {sum(map(len,files.values()))}
 Description: Orbit devices, traffic and opt-in client controls for LuCI
 """
 ipk=archive({'debian-binary':b'2.0\n','control.tar.gz':archive({'control':control.encode()}),'data.tar.gz':archive(files)})
-dest=base.parent/'work'/f'{name}_0.17.0-1_all.ipk'
+dest=base.parent/'work'/f'{name}_0.18.0-1_all.ipk'
 dest.parent.mkdir(exist_ok=True)
 dest.write_bytes(ipk)
 print(dest.name,len(ipk),hashlib.sha256(ipk).hexdigest())
