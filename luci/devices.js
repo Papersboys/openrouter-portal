@@ -40,6 +40,8 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     .actions .deviceVpn{padding:7px 5px;flex:none}.deviceVpn[aria-pressed=true]{background:#16403e;color:#78ebd7}
     .muted,small{color:var(--muted)}small{font-size:12px}h2{margin:0;font-size:23px;letter-spacing:-.7px}
     .links{margin:18px 0}.links button{flex:1;text-align:left;min-width:108px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .links .nodeMeta{display:block;color:#a8b8d1;font-size:11px;overflow:hidden;text-overflow:ellipsis}
+    .links .mainRoom{box-shadow:inset 0 3px #f0bd68}.mainRoom .nodeMeta{color:#ffda8d}
     .links b{display:block;font-size:21px;margin-top:5px}.links i{display:block;width:100%;height:3px;background:#2a374b;margin-top:8px}
     .links .nodeSpeed{display:flex;flex-wrap:wrap;gap:2px 6px;font-size:11px;font-variant-numeric:tabular-nums;margin:4px 0}
     .links em{display:block;height:100%;background:var(--mint)}
@@ -100,9 +102,11 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
         if(!options.includes(room)||feed?.leases)room='';
         const groups=options.map(n=>online.filter(c=>!n||c.node===n));
         const counts=groups.map(g=>g.length),rates=groups.map(nodeRates);
-        const nodeKey=JSON.stringify([options,counts,rates,room]);
+        const meta=options.map(n=>n&&feed?.details?.[n]);
+        const nodeKey=JSON.stringify([options,counts,rates,room,meta.map(m=>[m?.model,m?.main])]);
         if(previous!==nodeKey){
-            $('#nodes').innerHTML=feed?.leases?'':options.map((n,i)=>'<button type=button aria-pressed="'+(n===room)+'">'+(i?esc(title(n)):'All nodes')+'<b>'+counts[i]+'</b>'+nodeSpeed(rates[i])+'<i><em style="width:'+100*counts[i]/Math.max(1,online.length)+'%;background:'+(i?colors[(i-1)%6]:'#52e5cf')+'"></em></i></button>').join('');
+            $('#nodes').innerHTML=feed?.leases?'':options.map((n,i)=>'<button class="'+(meta[i]?.main?'mainRoom':'')+'" type=button aria-pressed="'+(n===room)+'">'+(i?'<span translate=no>'+esc(title(n))+'</span>':'All nodes')+
+                (meta[i]?'<span class=nodeMeta>'+(meta[i].main?'Main Deco · ':'')+esc(meta[i].model||'Deco')+'</span>':'')+'<b>'+counts[i]+'</b>'+nodeSpeed(rates[i])+'<i><em style="width:'+100*counts[i]/Math.max(1,online.length)+'%;background:'+(i?colors[(i-1)%6]:'#52e5cf')+'"></em></i></button>').join('');
             $('#nodes').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{room=options[i];$('#scope').value='online';render()});
             previous=nodeKey;
         }

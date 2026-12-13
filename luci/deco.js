@@ -51,8 +51,11 @@ function decoManager({root,choose,esc,label,live,send}){
     .deco .stats div:last-child em{background:#aca7f5}
     .deco .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
     .deco .units{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-    .deco .units button{min-width:0;text-align:left;padding:16px;display:grid;gap:8px;align-content:start;background:#111c2c;border-radius:14px}
+    .deco .units button{min-width:0;text-align:left;padding:16px;display:grid;grid-template-rows:auto auto 1fr auto auto auto;gap:8px;align-content:start;background:#111c2c;border-radius:14px}
     .deco .units button[aria-pressed=true]{border-color:#71d8be;background:#142f34}
+    .deco .units .mainUnit{box-shadow:inset 0 3px #e9b75d;background:linear-gradient(145deg,#352c20,#141f30 65%)}
+    .deco .mainUnit .pod{box-shadow:0 0 16px #ffc86580}
+    .deco .unitTags{align-content:start;display:flex;gap:5px;flex-wrap:wrap;align-items:center}.unitTags .fwTag{width:100%}
     .deco .units button:hover{border-color:#71d8be}
     .deco .units b{font-size:16px}.deco .pod{width:24px;height:30px;display:block}
     .deco .sheet{padding:20px;border:1px solid #2a394e;border-radius:16px;background:#101b2b;min-width:0}
@@ -74,7 +77,7 @@ function decoManager({root,choose,esc,label,live,send}){
             return;
         }
         const nodes=meshLoad(feed),details=feed.details||{},system=feed.system||{};
-        const focus=nodes.find(n=>n.id===chosen)||nodes.find(n=>details[n.id]?.main)||nodes[0];
+        const focus=nodes.find(n=>n.id===chosen)||primaryDeco(nodes,details)||nodes[0];
         const id=chosen=focus.id,d=details[id]||{},portal=decoPortal(feed.controller);
         const online=nodes.filter(n=>details[n.id]?.status==='connected').length;
         const stale=live&&Date.now()/1000-feed.captured>180;
@@ -88,9 +91,11 @@ function decoManager({root,choose,esc,label,live,send}){
         const title=esc(label(id));
         const status=n=>n.status==='connected'?'<small class=good>● Connected</small>':'<small class=warn>'+esc(n.status||'Unknown')+'</small>';
         function units(){
-            return '<div class=units>'+nodes.map(n=>{
+            const main=primaryDeco(nodes,details);
+            const ordered=decoOrder(nodes,details);
+            return '<div class=units>'+ordered.map(n=>{
                 const item=details[n.id]||{};
-                return '<button data-unit="'+n.i+'" aria-pressed="'+(n.id===id)+'"><span class=row><i class=pod></i>'+status(item)+'</span><b>'+esc(label(n.id))+'</b><small>'+esc(item.model||'Deco')+(item.main?' · Main':'')+' · '+clientCount(n.clients.length)+'</small>'+nodeSpeed(n.rates)+'<i class=load><em style="width:'+n.share*100+'%"></em></i></button>';
+                return '<button class="'+(n===main?'mainUnit':'')+'" data-unit="'+n.i+'" aria-pressed="'+(n.id===id)+'"><span class=row><i class=pod></i>'+status(item)+'</span><b>'+esc(label(n.id))+'</b><span class=unitTags>'+decoBadge(item,esc)+'</span><small>'+clientCount(n.clients.length)+'</small>'+nodeSpeed(n.rates)+'<i class=load><em style="width:'+n.share*100+'%"></em></i></button>';
             }).join('')+'</div>';
         }
         function rates(key){

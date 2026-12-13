@@ -10,6 +10,30 @@ function meshLoad(feed){
     });
 }
 
+// Room labels can change independently of the role reported by the controller.
+function primaryDeco(nodes,details){
+    return nodes.find(n=>details?.[n.id]?.main===true);
+}
+
+// Keep the collector's indices intact for selection, charts and outage simulation.
+function decoOrder(nodes,details){
+    const main=primaryDeco(nodes,details);
+    const model=n=>String(details?.[n.id]?.model||'');
+    const rank=n=>n===main?0:main&&model(n)===model(main)?1:2;
+    return [...nodes].sort((a,b)=>rank(a)-rank(b)||model(a).localeCompare(model(b)));
+}
+
+function decoBadge(info={},esc){
+    const model=String(info.model||'Deco');
+    const family=/^BE/i.test(model)?'be':/^X/i.test(model)?'x':'other';
+    const hw=String(info.hardware||'').replace(/^v(?=\d)/i,'');
+    const fw=String(info.firmware||'').trim();
+    const release=fw.match(/^v?(\d+(?:\.\d+)+)(?=\s|$)/i)?.[1]||fw;
+    const role=info.main===true?'<span class=mainBadge>Main Deco</span>':'';
+    return role+'<span class="modelTag '+family+'" translate=no>'+esc(model)+(hw?' · v'+esc(hw):'')+'</span>'+
+        (release?'<span class=fwTag title="'+esc(fw)+'"><span>Firmware</span> <span translate=no>'+esc(release)+'</span></span>':'');
+}
+
 function simulatedRoute(links,disabled){
     return links.find(x=>x.up===true&&!disabled.has(x.interface))?.interface||null;
 }
@@ -206,13 +230,38 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
     .sim{margin:0 0 18px;border-color:#867044}.sim button[aria-pressed=true]{border-color:#67e9cc}
     @container(max-width:860px){.mapGrid{grid-template-columns:1fr}.loadBox{padding:14px;display:grid;grid-template-columns:1fr 1fr}.loadBox>.row,.nodeSummary{grid-column:1/-1}.nodeSummary{margin-top:8px}.sky{padding:12px}.loadBar span span{max-width:65%}}
     @container(max-width:520px){.mainTitle h2{font-size:24px}.mainTitle .row{width:100%}.mainTitle button{flex:1;justify-content:center;font-size:12px;padding:9px 4px}.sky>.row>b{font-size:12px}.sky .switch button{font-size:11px;padding:5px 7px}.stars button b{font-size:11px}.stars button small{font-size:10px}.stars button svg{width:57px}.stars button.hub svg{width:90px}.stars button.hub:before{width:115px}.sky .stars{min-height:405px}.sky .nodeSpeed{gap:0 4px;font-size:11px}.sky .speedKey{font-size:11px}.loadBar{padding:6px;font-size:12px}.loadBar .row{gap:3px}.loadBar span span{max-width:100%;flex-basis:100%}.loadBox>.row{margin-bottom:0}.nodeSummary{grid-row:1; margin:0 0 10px;border:0;border-bottom:1px solid #26384a;padding:0 0 14px}.chartTitle{gap:3px}.sky .status{font-size:11px}}
+    .mainBadge,.modelTag{display:inline-flex;align-items:center;justify-content:center;width:fit-content;max-width:100%;padding:2px 7px;border-radius:6px;font:650 12px/1.4 system-ui;overflow-wrap:anywhere}
+    .mainBadge{color:#2d210e;background:linear-gradient(110deg,#ffe6aa,#f6ba57);gap:5px;white-space:nowrap}
+    .mainBadge:before,.mainLoad .row>span:before{display:inline-block;content:'';width:13px;height:11px;background:currentColor;clip-path:polygon(0 14%,26% 44%,50% 0,74% 44%,100% 14%,88% 80%,12% 80%,12% 88%,88% 88%,88% 100%,12% 100%)}
+    .mainLoad .row>span:before{color:#ffcf76;margin-right:6px}
+    .modelTag{color:#d1dced;background:#28364b}.modelTag.be{color:#87efdb;background:#103a39}.modelTag.x{color:#c5bbff;background:#292649}
+    .fwTag{display:block;color:#b7c6dc;font-size:12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    .selectedTags{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0}
+    .sky .stars{min-height:548px;margin:8px 0}
+    .sky .stars button:not(.hub){display:flex;flex-direction:column;align-items:center;gap:3px}
+    .sky .stars button:not(.hub) svg{height:56px}
+    .stars .mainUnit .mainBadge{position:absolute;bottom:100%;margin-bottom:1px}
+    .stars button.mainUnit svg{filter:drop-shadow(0 0 13px #ffbb50ac)}
+    .stars button.mainUnit b{color:#ffda8d}
+    .stars button[aria-pressed=true]:not(.hub) b{box-shadow:0 0 0 1px currentColor}
+    .stars .fwTag{background:#0c1522e6;padding:0 3px;border-radius:4px}
+    .sky .mesh button{display:flex;flex-direction:column;gap:5px}.mesh .mainUnit{border-color:#ffcf76}
+    @container(max-width:520px){
+        .sky .stars{min-height:511px}.sky .stars button:not(.hub) svg{height:46px}
+        .stars .mainBadge,.stars .modelTag,.stars .fwTag{font-size:10px;padding:1px 3px}
+        .stars .mainBadge{gap:3px}.stars .mainBadge:before{width:11px;height:9px}
+    }
+    @container(max-width:335px){
+        .stars button:not(.hub) b{font-size:10px;padding:0 1px}
+    }
     @media(prefers-reduced-motion:reduce){.orbitFlow{animation:none}}`;
     root.append(style);
     function draw(body,data){
         const feed=data.deco;
         const nodes=feed?meshLoad(feed):[];
         const links=uplinks(data.net);
-        const focus=nodes.find(n=>n.id===selected)||[...nodes].sort((a,b)=>b.clients.length-a.clients.length)[0];
+        const main=primaryDeco(nodes,feed?.details);
+        const focus=nodes.find(n=>n.id===selected)||main||[...nodes].sort((a,b)=>b.clients.length-a.clients.length)[0];
         selected=focus?.id;
         const $=q=>body.querySelector(q);
         const now=feed?.captured?new Date(feed.captured*1000).toLocaleString():'';
@@ -222,18 +271,25 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
         const count=nodes.reduce((s,n)=>s+n.clients.length,0);
         const grid=nodes.length>6;
         const half=Math.ceil(nodes.length/2);
-        const points=nodes.map(({i})=>[(i%half+.5)*100/(i<half?half:nodes.length-half),i<half?15:84]);
+        const ordered=decoOrder(nodes,feed?.details);
+        const slots=ordered.slice();
+        if(main&&!grid&&half===3)[slots[0],slots[1]]=[slots[1],slots[0]];
+        const points=[];
+        slots.forEach((node,i)=>{
+            const rowSize=i<half?half:nodes.length-half;
+            points[node.i]=[(i%half+.5)*100/rowSize,i<half?20:82];
+        });
         function lines(){
             return points.map(([x,y],i)=>{
                 const node=nodes[i],d='M500 245 Q'+x*10+' 245 '+x*10+' '+y*5;
-                const color=colors[i%6];
+                const color=node===main?'#ffd17a':colors[i%6];
                 return '<g stroke="'+color+'" opacity="'+(node===focus?1:.55)+'"><path d="'+d+'" stroke-width="'+(signal?1+node.share*14:1.5)+'" opacity=".55"/><path class=orbitFlow stroke-width="4" d="'+d+'"/></g>';
             }).join('');
         }
         function nodeButton(n){
             const [x,y]=points[n.i];
             const meta=feed.details?.[n.id];
-            return '<button data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'" style="--tone:'+colors[n.i%6]+';left:'+x+'%;top:'+y+'%">'+art(n.i+1,meta?.model?.includes('BE'))+'<b>'+esc(label(n.id))+'</b><small>'+clientCount(n.clients.length)+(signal?' · '+Math.round(n.share*100)+'%':'')+'</small>'+nodeSpeed(n.rates,true)+'</button>';
+            return '<button class="'+(n===main?'mainUnit':'')+'" data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'" style="--tone:'+colors[n.i%6]+';left:'+x+'%;top:'+y+'%">'+art(n.i+1,meta?.model?.includes('BE'))+'<b>'+esc(label(n.id))+'</b>'+decoBadge(meta,esc)+'<small>'+clientCount(n.clients.length)+(signal?' · '+Math.round(n.share*100)+'%':'')+'</small>'+nodeSpeed(n.rates,true)+'</button>';
         }
         const model=data.board?.model?.replace(/^GL.iNet /,'')||'Gateway';
         const pencil='<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/></svg>';
@@ -242,13 +298,13 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
             <button class=primary id=allClients>All devices →</button></div></div><div id=performance></div><div class=sim ${simulating?'':'hidden'}></div>`+(focus?`<div class=mapGrid><div class=sky>
             <div class=row><b>Mesh topology</b><div class=switch><button id=normal aria-pressed="${!signal}">Nodes</button><button id=weight aria-pressed="${signal}">Client load</button></div></div>
             <div class=speedKey>Client traffic · ↓ Download ↑ Upload · Mbps${partialRates(nodes.map(n=>n.rates))}</div>
-            ${grid?'<div class="tiles mesh">'+nodes.map(n=>'<button data-pick="'+n.i+'"><span class=pod></span>'+esc(label(n.id))+'<small>'+n.clients.length+' devices</small>'+nodeSpeed(n.rates,true)+'</button>').join('')+'</div>':
-            '<div class=stars><svg class=orbits viewBox="0 0 1000 500" preserveAspectRatio="none" fill="none" aria-hidden="true">'+lines()+'</svg><button class=hub style="left:50%;top:49%" id=gateway>'+art(0)+'<b>'+esc(model)+'</b><small>Gateway ↗</small></button>'+nodes.map(nodeButton).join('')+'</div>'}
+            ${grid?'<div class="tiles mesh">'+ordered.map(n=>'<button class="'+(n===main?'mainUnit':'')+'" data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'"><b>'+esc(label(n.id))+'</b>'+decoBadge(feed.details?.[n.id],esc)+'<small>'+n.clients.length+' devices</small>'+nodeSpeed(n.rates,true)+'</button>').join('')+'</div>':
+            '<div class=stars><svg class=orbits viewBox="0 0 1000 500" preserveAspectRatio="none" fill="none" aria-hidden="true">'+lines()+'</svg><button class=hub style="left:50%;top:49%" id=gateway>'+art(0)+'<b>'+esc(model)+'</b><small>Gateway ↗</small></button>'+slots.map(nodeButton).join('')+'</div>'}
             <small class=status>Logical map · See Deco for reported uplinks${count<online?' · '+(online-count)+' unassigned':''}</small>
             </div><div class=loadBox><div class=row><h3>Client load</h3><small>${online} online</small></div>
-            ${nodes.map(n=>'<button class=loadBar data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'" style="--tone:'+colors[n.i%6]+'"><span class=row><span>'+esc(label(n.id))+'</span><b>'+n.clients.length+' · '+Math.round(n.share*100)+'%</b></span><i><em style="width:'+100*n.share+'%"></em></i></button>').join('')}
+            ${ordered.map(n=>'<button class="loadBar '+(n===main?'mainLoad':'')+'" data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'" style="--tone:'+colors[n.i%6]+'"><span class=row><span>'+esc(label(n.id))+'</span><b>'+n.clients.length+' · '+Math.round(n.share*100)+'%</b></span><i><em style="width:'+100*n.share+'%"></em></i></button>').join('')}
             <div class=nodeSummary><div class=row><h3>${esc(label(focus.id))}</h3><button id=editRoom aria-label="Edit room label" title="Edit room label" class=editIcon>${pencil}</button></div>
-            <small>${esc(feed.details?.[focus.id]?.model||'Deco')}${feed.details?.[focus.id]?.main?' · Main Deco':''}</small>
+            <div class=selectedTags>${decoBadge(feed.details?.[focus.id],esc)}</div>
             ${nodeSpeed(focus.rates)}
             <div ${editing?'':'hidden'}><label>Room label<input id=roomName maxlength=32 value="${esc(label(focus.id))}"></label>
             <div class=row><button id=saveName>Save label</button><button id=resetName>Reset</button><button id=cancelName>Cancel</button></div></div>

@@ -2,7 +2,7 @@
 
 Orbit is a network dashboard for the GL.iNet Flint 2 (GL-MT6000) and TP-Link Deco mesh systems. Select a room to see which devices use its Deco, how much traffic they’re moving, and which internet links are up.
 
-**Version 0.16 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
+**Version 0.17 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
 
 ## English / 简体中文
 
@@ -38,6 +38,12 @@ Open **Settings** in the header. The badge identifies the live router, a private
 The latency panel identifies where measurements originate. On the live router you can start or stop internet ping for this session. **Bandwidth and access** shows reported interface limits and links to device controls. **Deco and Wi-Fi** links to mesh management and simulations.
 
 点击顶部的**设置**，查看当前数据来源、延迟测量方式、接口限速和 Deco 节点。设备列表的显示范围和排序方式保存在当前浏览器。**恢复列表默认设置**只重置列表偏好，不会更改房间名称、语言或路由器策略。
+
+## Identifying the main Deco
+
+A gold crown marks the main Deco reported by the controller. Selecting a satellite or editing a room label keeps that designation intact. Orbit groups matching models together on the map. The version beside each model is its hardware revision. Firmware appears on a separate line. Open **Deco → Nodes** and select a unit for the full firmware build and reported parent.
+
+金色皇冠标记控制器上报的主 Deco。地图按型号分组，型号旁的版本号表示硬件版本，固件版本另列。选择其他节点或修改房间名称不会改变主节点。
 
 ## Deco outage simulator
 
@@ -107,7 +113,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.16.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.17.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -136,7 +142,7 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.16.0-1_all.ipk
+opkg install /tmp/luci-app-orbit_0.17.0-1_all.ipk
 ```
 
 Sign in to LuCI and open **Status → Orbit**. The panel polls every five seconds while open and keeps up to 61 samples per interface and 30 link transitions in browser memory. If the menu is missing, check LuCI menu registration and rpcd permissions.

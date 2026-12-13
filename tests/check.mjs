@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.16.0-1_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.17.0-1_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 const acl=JSON.parse(extract(files,'usr/share/rpcd/acl.d/luci-app-orbit.json'))['luci-app-orbit'];
@@ -272,3 +272,19 @@ assert.equal(extract(files,'usr/share/orbit/vpn.py').toString(),read('collector/
 assert.equal(translate('VPN failover'),'VPN 故障切换');
 assert.equal(translate('VPN kill switch'),'VPN 断线保护');
 assert.equal(translate('Backup profile'),'备用配置');
+
+const {primaryDeco,decoOrder,decoBadge}=new Function(panel+';return {primaryDeco,decoOrder,decoBadge}')();
+const rooms=[{id:'Family Room',i:0},{id:'Hall',i:1},{id:'Study',i:2}];
+const models={'Family Room':{model:'X60',hardware:'4.0',firmware:'1.7.1 Build 123'},
+    Hall:{model:'BE11000',hardware:'V2.0'},Study:{model:'BE11000',main:true}};
+assert.equal(primaryDeco(rooms,models),rooms[2]);
+assert.equal(primaryDeco(rooms,{}),undefined);
+assert.deepEqual(decoOrder(rooms,models).map(n=>n.i),[2,1,0]);
+assert.deepEqual(rooms.map(n=>n.i),[0,1,2]);
+assert.match(decoBadge(models.Study,String),/mainBadge/);
+assert.doesNotMatch(decoBadge(models['Family Room'],String),/mainBadge/);
+assert.match(decoBadge(models.Hall,String),/BE11000 · v2.0/);
+assert.match(decoBadge(models['Family Room'],String),/X60 · v4.0.*title="1.7.1 Build 123".*>1.7.1</);
+assert.doesNotMatch(decoBadge(undefined,String),/mainBadge|fwTag|undefined/);
+assert.equal(translate('Main Deco'),'主 Deco');
+console.log('Controller role, model grouping, hardware revisions and firmware badges passed');

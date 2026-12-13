@@ -1,4 +1,4 @@
-const names=['Flint 2','Living room','Office','Upstairs','Kitchen','Garage','Bedroom','Eero Home'];
+const names=['Flint 2','Family room','Office','Upstairs','Kitchen','Garage','Bedroom','Eero Home'];
 const counts=[61,14,12,10,8,6,11];
 const series=(seed,k)=>Array.from({length:60},(_,i)=>Math.round(k*(.56+.15*Math.sin(i/3+seed)+.2*Math.sin(i*.68+seed)+.13*Math.cos(i*7.3+seed)+.13*Math.sin(i*37))))
 function client(i,j){return ['Laptop','Phone','Watch','Speaker','TV','Tablet'][j%6]+' '+i+'-'+(j+1)}
@@ -11,7 +11,7 @@ function sampleDevices(){
     const nodes=names.slice(1,7);
     const details=Object.fromEntries(nodes.map((n,i)=>[n,{
         model:i<3?'BE11000':'X60',main:i===0,role:i?'slave':'master',status:'connected',
-        firmware:i<3?'1.2.0 (sample)':'1.5.0 (sample)',hardware:'V1',internet:'online',
+        firmware:i<3?'1.3.5 (sample)':'1.7.1 (sample)',hardware:i<3?'2.0':'4.0',internet:'online',
         mac:'02:00:00:00:00:0'+i,ip:'192.0.2.'+(20+i),parent:i?nodes[0]:null,
         bands:i?i<3?['band5','band6']:['band2_4','band5']:[],signal:{band2_4:2,band5:3,band6:2}
     }]));
