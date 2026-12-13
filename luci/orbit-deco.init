@@ -1,0 +1,20 @@
+#!/bin/sh /etc/rc.common
+START=96
+USE_PROCD=1
+
+start_service() {
+    local base=/opt/orbit-deco
+    local host lan reboot
+    [ -r "$base/controller.pem" ] && [ -r "$base/controller.conf" ] || return 1
+    read -r host lan reboot < "$base/controller.conf" || return 1
+    procd_open_instance
+    if [ -x "$base/loader" ]; then
+        procd_set_param command "$base/loader" "$base/bin/python3.12"
+    else
+        procd_set_param command /usr/bin/python3
+    fi
+    procd_append_param command -EBs /usr/share/orbit/deco_service.py "$host" "$base/controller.pem" "$lan"
+    [ "$reboot" = "reboot" ] && procd_append_param command --enable-reboot
+    procd_set_param respawn 3600 5 3
+    procd_close_instance
+}

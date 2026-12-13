@@ -20,14 +20,14 @@ The login screen comes from the router package. All dashboard screenshots use th
 
 ## Flint 2 test results
 
-**Experimental build 0.18.0-2** was installed on a GL-MT6000 running GL.iNet firmware 4.8.1 with OpenWrt 21.02-SNAPSHOT. All nine installed files matched the package checksums.
+**Experimental build 0.19.0-2** was installed on a GL-MT6000 running GL.iNet firmware 4.8.1 with OpenWrt 21.02-SNAPSHOT. All eleven installed files matched the package checksums.
 
 | Feature | Verified on this setup |
 | --- | --- |
 | LuCI access | HTTPS sign-in opened Orbit. Signed-out requests and reuse of the logged-out session returned HTTP 403. |
 | Router data | The dashboard read DHCP leases and refreshed WAN counters every five seconds. The router also returned a ping measurement. |
-| Deco mesh | A single capture showed six BE11000 and X60 nodes. The Family Room filter selected the main unit’s clients. The English and Chinese views were checked through a temporary read-only bridge. |
-| Optional services | Continuous Deco collection and live policy changes were not tested. The firmware feed offered Python 3.9, while the Deco library requires Python 3.11 or later. See [collecting from a LAN computer](#2-add-deco-associations-and-client-speeds). |
+| Deco mesh | The on-router service connected to six BE11000 and X60 nodes. Browser checks through a restricted local bridge covered a node ping, a manual refresh in Chinese, and canceling the satellite reboot review. No physical node was restarted. |
+| Optional services | The Deco service used an isolated Python runtime. [Live mesh setup](#2-add-deco-associations-and-client-speeds) is separate from the optional client policy service. Device and VPN policy writes remain unverified on hardware. |
 
 ## English / 简体中文
 
@@ -146,7 +146,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.18.0-2_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.19.0-2_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -177,18 +177,32 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.18.0-2_all.ipk
+opkg install /tmp/luci-app-orbit_0.19.0-2_all.ipk
 ```
 
 Open the LuCI HTTPS listener at `/orbit/` or sign in to LuCI and open **Status → Orbit**. On the tested firmware, LuCI used port 8443 for HTTPS. Verify the router certificate before entering credentials.
 
-If upgrading from 0.18.0-1, install 0.18.0-2 even if the earlier package appears in `opkg list-installed`. The earlier archive could omit files on first install because the package manager expects parent directories. Check that `/www/orbit/index.html` and `/usr/share/orbit/deco.py` exist after installation.
+If upgrading from 0.18.0-1, install the current package even if the earlier package appears in `opkg list-installed`. The earlier archive could omit files on first install because the package manager expects parent directories. Check that `/www/orbit/index.html` and `/usr/share/orbit/deco.py` exist after installation.
 
 The panel polls every five seconds while open and keeps up to 61 samples per interface and 30 link transitions in browser memory. If the menu is missing, check LuCI menu registration and rpcd permissions.
 
 Start with the base panel. It can show interface traffic and DHCP leases without either Python service. Installation does not start the services or install their Python dependencies.
 
 ### 2. Add Deco associations and client speeds
+
+#### Live Deco controls
+
+Use one collector at a time. The IPK includes the [Deco service](collector/deco_service.py) and its [OpenWrt startup script](luci/orbit-deco.init). It needs Python 3.11+, `tplink-deco-api==1.2.2` and compatible `cryptography` wheels. On firmware with these available to `/usr/bin/python3`, configure the service directly. On the tested Flint 2, the firmware feed only supplied Python 3.9, so the service used a separate ARM64 runtime in `/opt/orbit-deco`. The IPK excludes that runtime.
+
+1. Verify the main Deco's LAN address and TLS certificate. Create a root-only `/opt/orbit-deco` directory on the router and place its verified PEM certificate in `controller.pem` there.
+2. In the same directory create a private `controller.conf` with one line containing the main Deco's IPv4 address and the LAN subnet separated by a space. Append the word `reboot` only to allow reviewed satellite restarts. Keep passwords out of this file.
+3. Start the service with `/etc/init.d/orbit-deco enable` and `/etc/init.d/orbit-deco start`. After changing the configuration use `/etc/init.d/orbit-deco restart`.
+4. Open Orbit through LuCI HTTPS and choose **Deco → Connect Deco**. Enter the Deco owner password. The service uses an in-memory session shared by the router's LuCI administrators. Signing out of LuCI leaves the collector running. Reconnect after a router or service restart or an expired session.
+
+For the tested ARM64 setup, the isolated runtime used CPython 3.12.16 for Linux aarch64 musl from `uv python install`, the SDK and `cryptography==46.0.7` installed into its site-packages, and a private musl loader from Alpine 3.23. The startup script runs `/opt/orbit-deco/loader /opt/orbit-deco/bin/python3.12` when that loader is present. Keep these files private to Orbit. Leave the system loader and OpenWrt packages unchanged.
+
+#### Alternative collectors
+
 
 The [collector](collector/deco.py) targets Python 3.11+, [tplink-deco-api 1.2.2](https://github.com/roquerodrigo/tplink-deco-api), and `cryptography`. Verify availability on the router. Substitute the main Deco’s private IPv4 address and a verified copy of its leaf certificate in PEM format.
 
@@ -225,13 +239,19 @@ Compare a known device with the Deco app. Orbit assigns a client only when exact
 
 ### 3. Manage Decos
 
+**Deco → Refresh now** requests a full reading. The next automatic sweep starts 60 seconds after the previous one finishes. A busy controller can take over a minute to answer for all nodes. Use the capture time to judge freshness. **Ping node** measures the router's round trip to the selected Deco. **Start client ping** adds LAN latency measurements for eligible online clients on subsequent sweeps. **Disconnect** clears the shared snapshot and ends updates without switching off Wi-Fi.
+
+打开 **Deco → 连接 Deco**，输入主节点的管理员密码。连接成功后，点击**立即刷新**可更新所有节点。选择节点后点击**测试节点延迟**，或点击**启动设备延迟检测**查看客户端的局域网延迟。**断开连接**会清除快照并停止所有管理员的数据更新，Wi-Fi 保持开启。路由器重启后需要重新连接。
+
+![Offline Deco controls with a selected satellite, parent, firmware, uplink, client rates and simulated ping](docs/screenshots/deco.png)
+
 Choose **Network map → Manage Deco** or open **Deco** from the top navigation. Click a node to inspect it, then use **View clients** to filter Devices. Signal levels are controller values. Orbit matches reported parent IDs within this mesh and leaves unknown parents unassigned. Main Deco CPU and memory readings apply only to the controller.
 
 **Wi-Fi** starts with network names hidden. The local snapshot includes SSIDs, device names, addresses, and firmware information. Keep it private. The collector discards wireless passwords. **Maintenance → Download diagnostics** saves a smaller JSON report with numbered units, firmware, client counts, signal, and channel information. It omits client records, SSIDs, room labels, IPs, and MACs. Review the file before sharing.
 
 Use **Open Deco portal** for firmware upgrades, time settings, and raw system logs. This opens TP-Link’s local owner interface in a new tab. Sign in separately. Wireless configuration changes stay in the Deco app.
 
-**Optional satellite reboot.** The collector is read-only by default. To enable experimental reboots, start the collector as root with both `--repeat` and `--enable-reboot`. A root LuCI session can then use **Deco → Nodes → Manage unit → Review reboot**. Check the target MAC, IP and listed clients before confirming. Connected clients may lose access. Unreported dependencies can affect other units too.
+**Optional satellite reboot.** The collector is read-only by default. For the managed service, opt in with the `reboot` setting above. For the standalone collector, use both `--repeat` and `--enable-reboot`. A root LuCI session can then use **Deco → Nodes → Manage unit → Review reboot**. Check the target MAC, IP and listed clients before confirming. Connected clients may lose access. Unreported dependencies can affect other units too.
 
 The collector rechecks the target and attached clients. It rejects a main unit, a known parent, an expired or changed snapshot, or a satellite reporting the administrator’s IPv4 address among its clients. It sends one request and enforces a three-minute cooldown. An accepted request does not confirm a successful restart. Check subsequent readings in Deco. Hardware reboots have only been tested with a mock controller. The offline dashboard always simulates them.
 
@@ -273,7 +293,7 @@ Boost requires a verified online client separate from the admin device, with int
 
 **Router policies can outlast Orbit.** Undo any active boost, resume blocked clients and clear unwanted limits before stopping the control service. If a client disappears, check the stock GL.iNet **Clients → Access Control → Blocklist**.
 
-Stop each foreground service with Ctrl+C. Remove the package with `opkg remove luci-app-orbit`. Delete `/tmp/orbit-clients.json` separately when retiring the collector. Keep snapshots, certificates, and credentials out of Git.
+For the managed service, choose **Deco → Disconnect**, then run `/etc/init.d/orbit-deco stop` and `/etc/init.d/orbit-deco disable`. The private runtime and controller configuration under `/opt/orbit-deco` are separate from the IPK. Stop any foreground services with Ctrl+C. Remove the package with `opkg remove luci-app-orbit`. Delete `/tmp/orbit-clients.json` separately when retiring the collector. Keep snapshots, certificates, and credentials out of Git.
 
 ## Integration references
 

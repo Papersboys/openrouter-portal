@@ -311,7 +311,7 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
             <small role=status>${esc(notice)}</small>
             <button id=goDeco style="width:100%;margin-top:8px">Manage Deco →</button><button class=primary id=goClients>View ${clientCount(focus.clients.length)} →</button></div></div></div>
             <p class="${stale?'warn':''}" style="font-size:12px">Deco · ${esc(stamp)}</p>`:
-            '<div class=loadBox><h3>Waiting for Deco data</h3><p>Start the Deco collector to display room assignments and client load.</p><button id=inventory>Browse DHCP candidates</button></div>')+
+            '<div class=loadBox><h3>Waiting for Deco data</h3><p>Connect to see nodes, Wi-Fi bands and device assignments.</p><button id=goDeco>Manage Deco →</button><button id=inventory>Browse DHCP candidates</button></div>')+
             '<div class="row chartTitle"><h3>Interface traffic</h3><small>Hover or tap to inspect · Mbps</small></div><div class=plots></div>';
         vitals.draw($('#performance'));
         $('#toggleSim').onclick=()=>{simulating=!simulating;disabled.clear();draw(body,data)};
@@ -340,7 +340,7 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
             $('#saveName').onclick=()=>save($('#roomName').value.trim());
             $('#roomName').onkeydown=e=>{if(e.key==='Enter')save(e.target.value.trim());if(e.key==='Escape')$('#cancelName').click()};
             $('#resetName').onclick=()=>save('');
-        }else $('#inventory').onclick=()=>choose(6);
+        }else {$('#inventory').onclick=()=>choose(6);$('#goDeco').onclick=()=>choose(9)}
         const route=simulatedRoute(links,disabled);
         $('.sim').innerHTML='<div class=row><h3>Failover simulation</h3><button id=resetRoute>Reset simulation</button></div>'+
             '<p>Toggle a link to simulate failure in priority order. No routing changes are sent.</p><div class=tiles>'+

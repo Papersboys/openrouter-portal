@@ -20,6 +20,8 @@ acl={name:dict(description='Read Orbit network status',read=dict(
     uci=['sqm']))}
 files={'www/orbit/index.html':router_login().encode(),
        'usr/lib/lua/luci/controller/orbit.lua':(base/'controller.lua').read_bytes(),
+       'etc/init.d/orbit-deco':(base/'orbit-deco.init').read_bytes(),
+       'usr/share/orbit/deco_service.py':(base.parent/'collector/deco_service.py').read_bytes(),
        'usr/share/orbit/vpn.py':(base.parent/'collector/vpn.py').read_bytes(),
        'usr/share/orbit/boost.py':(base.parent/'collector/boost.py').read_bytes(),
        'usr/share/orbit/controls.py':(base.parent/'collector/controls.py').read_bytes(),
@@ -40,12 +42,14 @@ def archive(entries):
             tar.addfile(directory)
         for path,data in entries.items():
             entry=tarfile.TarInfo('./'+path)
+            if path.startswith('etc/init.d/'):
+                entry.mode = 0o755
             entry.size=len(data)
             tar.addfile(entry,io.BytesIO(data))
     return gzip.compress(buf.getvalue(),mtime=0)
 
 control=f"""Package: {name}
-Version: 0.18.0-2
+Version: 0.19.0-2
 Architecture: all
 Depends: luci-base, rpcd-mod-luci
 Maintainer: Papersboys
@@ -54,7 +58,7 @@ Installed-Size: {sum(map(len,files.values()))}
 Description: Orbit devices, traffic and opt-in client controls for LuCI
 """
 ipk=archive({'debian-binary':b'2.0\n','control.tar.gz':archive({'control':control.encode()}),'data.tar.gz':archive(files)})
-dest=base.parent/'work'/f'{name}_0.18.0-2_all.ipk'
+dest=base.parent/'work'/f'{name}_0.19.0-2_all.ipk'
 dest.parent.mkdir(exist_ok=True)
 dest.write_bytes(ipk)
 print(dest.name,len(ipk),hashlib.sha256(ipk).hexdigest())

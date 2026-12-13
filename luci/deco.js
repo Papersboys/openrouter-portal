@@ -15,7 +15,7 @@ function decoReview(feed,id,live,now=Date.now()/1000){
     if(node.status!=='connected'||!node.ip||!node.mac)return 'This satellite has no verified connection.';
     if(Object.values(feed.details).some(v=>v.parent===id))return 'Another Deco links through this unit. Review its downstream devices in TP-Link.';
     if(live&&(!feed.captured||now-feed.captured>180||now<feed.captured))return 'Wait for a fresh Deco reading.';
-    if(live&&!feed.rebootEnabled)return 'Reboot is disabled. The collector requires --repeat --enable-reboot.';
+    if(live&&!feed.rebootEnabled)return 'Satellite reboot is disabled on the router.';
     return '';
 }
 
@@ -35,13 +35,126 @@ function decoReport(feed){
         memory:info.load?.mem_usage,units,radios};
 }
 
+// The service owns the controller address and session. The browser only sends named actions.
+function decoControls({root,live,send,esc}){
+    let status=null,sequence=0,busy=false,message='',ping=null;
+    const secure=()=>location.protocol==='https:'&&window.self===window.top;
+    const labels={delayed:'Deco timed out. Retrying in 60 seconds.',connecting:'Connecting to Deco…',refreshing:'Reading mesh…',online:'Live mesh',
+        failed:'Connection lost. Check the controller and reconnect.',disconnected:'Deco disconnected'};
+    function render(){
+        const bar=root.querySelector('#decoControls');
+        if(!bar)return;
+        const phase=status?.phase;
+        const waiting=busy||phase==='connecting'||phase==='refreshing';
+        const enabled=live&&secure();
+        const test=root.querySelector('#pingNode');
+        if(live&&test&&!test.dataset.probing)test.disabled=!enabled||phase!=='online'||waiting;
+        if(live){
+            for(const id of ['#reviewRestart','#restart']){
+                const b=root.querySelector(id);
+                if(b&&b.dataset.inflight!=='true')
+                    b.disabled=!enabled||waiting||!!status?.retry||phase!=='online'&&phase!=='unavailable';
+            }
+        }
+        const label=!live?'Offline preview':!enabled?'Use HTTPS for Deco controls.':
+            phase==='unavailable'?'Deco service unavailable.':labels[phase]||'Checking connection…';
+        let buttons='';
+        if(enabled&&status){
+            if(status.connected){
+                buttons='<button id=refreshMesh>Refresh now</button><button id=probeClients aria-pressed="'+!!status.probes+'">'+
+                    (status.probes?'Stop client ping':'Start client ping')+'</button><button id=stopMesh>Disconnect</button>';
+            }else if(phase==='unavailable')buttons='<button id=retryMesh>Check again</button>';
+            else buttons='<button class=accent id=connectMesh>Connect Deco</button>';
+        }
+        const html='<div class=row><div><b class="'+(phase==='online'?'good':'')+'">'+esc(label)+'</b>'+
+            (phase==='online'?'<br><small>Updates 60 seconds after each reading.</small>':'')+'</div><div class=row>'+buttons+
+            '</div></div>'+(status?.retry?'<p>Wait for the previous satellite to reconnect before trying again.</p>':'')+
+            (message?'<p role=status>'+esc(message)+'</p>':'');
+        const key=html+waiting;
+        if(bar.lastRender===key)return;
+        bar.lastRender=key;
+        bar.innerHTML=html;
+        function bind(id,fn){
+            const b=bar.querySelector('#'+id);
+            if(b){b.disabled=waiting;b.onclick=fn}
+        }
+        bind('refreshMesh',()=>run('deco-refresh'));
+        bind('probeClients',()=>run('deco-probes',{enabled:!status.probes}));
+        bind('retryMesh',check);
+        bind('connectMesh',()=>promptUser(true));
+        bind('stopMesh',()=>promptUser(false));
+    }
+    function promptUser(connect){
+        const box=document.createElement('dialog');
+        box.className='meshPrompt';
+        box.innerHTML='<form><h2>'+(connect?'Connect Deco':'Disconnect Deco?')+'</h2>'+
+            (connect?'<p>Use the main Deco owner password. Reconnect after a router restart.</p><label>Deco password<input type=password required maxlength=256 autocomplete=off></label>':
+             '<p>This stops updates for everyone and clears the mesh snapshot. Wi-Fi stays on.</p>')+
+            '<div class=row><button type=button>Cancel</button><button type=submit>'+(connect?'Connect':'Disconnect')+'</button></div></form>';
+        root.append(box);
+        const input=box.querySelector('input');
+        box.querySelector('button').onclick=()=>box.close();
+        box.onclose=()=>{if(input)input.value='';box.remove()};
+        box.querySelector('form').onsubmit=e=>{
+            e.preventDefault();
+            if(connect){run('deco-connect',{password:input.value});input.value=''}
+            else run('deco-disconnect');
+            box.close();
+        };
+        box.showModal();
+    }
+    async function run(action,params={}){
+        if(!live||busy||!secure())return;
+        const id=++sequence,change=action!=='deco-status';
+        if(change){busy=true;message='';render()}
+        try{
+            const pending=send({action,...params});
+            delete params.password;
+            const next=await pending;
+            if(id===sequence)status=next;
+        }catch(e){
+            if(id===sequence){
+                if(change)message=e.message;
+                else status={phase:'unavailable'};
+            }
+        }finally{
+            if(id===sequence){busy=false;render()}
+        }
+    }
+    function check(){
+        render();
+        if(root.querySelector('#decoControls'))run('deco-status');
+    }
+    function node(button,output,d){
+        if(!button)return;
+        button.disabled=live&&(!secure()||status?.phase!=='online');
+        if(ping?.mac===d.mac)output.textContent=ping.result;
+        button.onclick=async()=>{
+            button.disabled=true;button.dataset.probing='true';
+            output.textContent='Testing…';
+            let result;
+            try{
+                const reading=live?await send({action:'deco-ping',mac:d.mac}):{lanMs:3.2};
+                result=Number.isFinite(reading.lanMs)?reading.lanMs.toFixed(1)+' ms':'No reply';
+            }catch(e){result=e.message}
+            ping={mac:d.mac,result};
+            output.textContent=result;delete button.dataset.probing;button.disabled=false;render();
+        };
+    }
+    return {check,node,render};
+}
+
 function decoManager({root,choose,esc,label,live,send}){
+    const controls=decoControls({root,live,send,esc});
     let chosen,section=0,reveal=false,notice='',pending=false,review=null,failed=false;
     const names=['Nodes','Wi-Fi','Maintenance'];
     const bands={band2_4:'2.4 GHz',band5:'5 GHz',band5_1:'5 GHz',band5_2:'5 GHz · 2',band6:'6 GHz',iot:'IoT',mlo:'MLO',wired:'Ethernet',ethernet:'Ethernet'};
     const band=k=>Object.hasOwn(bands,k)?bands[k]:k;
     const style=document.createElement('style');
     style.textContent=`
+    .meshPrompt{background:#101b2b;color:#edf6ff;padding:22px;width:min(400px,90vw);border:1px solid #476085;border-radius:16px}
+    .meshPrompt::backdrop{background:#050c19bc}.meshPrompt input{margin:8px 0 20px}.meshPrompt [type=submit]{background:#81e6d2;color:#062528}
+    #decoControls{margin:14px 0;background:linear-gradient(100deg,#112d32,#111c30);border:1px solid #2c525f;padding:13px 16px;border-radius:14px}
     .deco{overflow-wrap:anywhere}.deco h3{margin:0}.deco .tabs{margin:18px 0}
     .deco .tabs button[aria-pressed=true],.deco .accent{background:#94e5d5;color:#082629;font-weight:650}
     .deco .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
@@ -72,8 +185,9 @@ function decoManager({root,choose,esc,label,live,send}){
     function draw(body,feed){
         const $=q=>body.querySelector(q);
         if(!feed?.nodes?.length){
-            body.innerHTML='<div class=loadBox><h2>Deco management</h2><p>No Deco data yet. Start the collector to read node status, Wi-Fi bands and client associations.</p><button>Browse DHCP candidates</button></div>';
-            $('button').onclick=()=>choose(6);
+            body.innerHTML='<div class=deco><h2>Deco management</h2><div id=decoControls></div><p>Connect to see nodes, Wi-Fi bands and device assignments.</p><button id=browseLeases>Browse DHCP candidates</button></div>';
+            $('#browseLeases').onclick=()=>choose(6);
+            controls.check();
             return;
         }
         const nodes=meshLoad(feed),details=feed.details||{},system=feed.system||{};
@@ -109,7 +223,7 @@ function decoManager({root,choose,esc,label,live,send}){
                 pair('Firmware',d.firmware)+pair('IP address',d.ip)+pair('MAC address',d.mac)+pair('Internet',d.internet)+
                 (d.main?'':pair('Parent',d.parent?label(d.parent):'Unreported')+pair('Uplink',signal||'Unreported'))+
                 pair('Client download',rates('down'))+pair('Client upload',rates('up'))+
-                '</dl><div class=row><button class=accent id=showClients>View '+clientCount(focus.clients.length)+' →</button><button id=manageUnit>Manage unit</button></div></div></div>';
+                '</dl><div class=row><button class=accent id=showClients>View '+clientCount(focus.clients.length)+' →</button><button id=manageUnit>Manage unit</button></div><div class=links><button id=pingNode>'+(live?'Ping node':'Simulate ping')+'</button><output id=pingNodeResult></output>'+(d.main?'':'<button class=danger id=restartPanel>Satellite reboot…</button>')+'</div></div></div>';
         }
         function wifi(){
             const rows=system.radios||[];
@@ -135,10 +249,12 @@ function decoManager({root,choose,esc,label,live,send}){
                 '<div id=confirmUnit></div><p role=status class="'+(failed?'warn':'good')+'">'+esc(notice)+'</p></div>'+systemLinks+'</div>';
         }
         body.innerHTML='<div class=deco><div class=row><h2>Deco management</h2><small class="'+(stale?'warn':'')+'">'+esc((stale?'Last known · ':'')+stamp)+'</small></div>'+
-            '<div class=stats>'+stat('Connected units',nodes.some(n=>details[n.id]?.status)?online+' / '+nodes.length:'—')+
+            '<div id=decoControls></div><div class=stats>'+stat('Connected units',nodes.some(n=>details[n.id]?.status)?online+' / '+nodes.length:'—')+
             stat('Operating mode',system.mode==='AP'?'Access point':system.mode)+gauge('Main Deco CPU',system.load?.cpu_usage)+gauge('Main Deco memory',system.load?.mem_usage)+'</div>'+
             '<nav class=tabs aria-label="Deco tools">'+names.map((n,i)=>'<button data-section="'+i+'" aria-pressed="'+(i===section)+'">'+n+'</button>').join('')+'</nav>'+
             [nodeInfo,wifi,maintenance][section]()+'</div>';
+        controls.node($('#pingNode'),$('#pingNodeResult'),d);
+        if($('#restartPanel'))$('#restartPanel').onclick=()=>switchTo(2);
         function switchTo(i){
             review=null;notice='';section=i;reveal=false;draw(body,feed);
         }
@@ -161,7 +277,7 @@ function decoManager({root,choose,esc,label,live,send}){
         if(!$('#reviewRestart'))review=null;
         if($('#reviewRestart')){
             const start=$('#reviewRestart');
-            start.disabled=pending;
+            start.disabled=pending;start.dataset.inflight=String(pending);
             start.onclick=()=>{
                 review={id,captured:feed.captured,mac:d.mac};
                 notice='';draw(body,feed);
@@ -190,11 +306,12 @@ function decoManager({root,choose,esc,label,live,send}){
                         notice=message;
                         const result=$('.deco [role=status]');
                         if(result){result.className=failed?'warn':'good';result.textContent=message}
-                        if($('#reviewRestart'))$('#reviewRestart').disabled=false;
+                        if($('#reviewRestart')){delete $('#reviewRestart').dataset.inflight;$('#reviewRestart').disabled=false}
                     }
                 };
             }
         }
+        controls.check();
     }
-    return {draw,open(id){if(id)chosen=id;review=null;section=0;notice='';reveal=false}};
+    return {draw,check:controls.check,open(id){if(id)chosen=id;review=null;section=0;notice='';reveal=false}};
 }

@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.18.0-2_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.19.0-2_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 // opkg does not create missing parents when unpacking regular files.
@@ -336,3 +336,36 @@ events18.pagehide();
 assert.equal(entry.secret.value,'');
 assert.deepEqual(preferences,{'orbit.language':'zh-CN'});
 console.log('Bilingual sign-in, HTTPS restrictions, native LuCI post and password clearing passed');
+
+assert.equal(extract(files,'usr/share/orbit/deco_service.py').toString(),read('collector/deco_service.py'));
+assert.equal(extract(files,'etc/init.d/orbit-deco').toString(),read('luci/orbit-deco.init'));
+const startDeco=new Function('location','window',panel+';return decoControls');
+const controllerCalls=[];
+const buttons=new Map();
+const bar={querySelector(selector){
+    if(!buttons.has(selector))buttons.set(selector,{});
+    return buttons.get(selector);
+}};
+async function verifyBar(protocol,live){
+    const make=startDeco({protocol},{});
+    const controls=make({live,root:{querySelector:id=>id==='#decoControls'?bar:null},esc:x=>x,
+        send:async req=>{controllerCalls.push(req);return {phase:'online',connected:true}}});
+    controls.check();
+    await Promise.resolve();
+    return controls;
+}
+await verifyBar('http:',true);
+assert.match(bar.innerHTML,/Use HTTPS/);
+await verifyBar('https:',false);
+assert.match(bar.innerHTML,/Offline preview/);
+assert.equal(controllerCalls.length,0);
+const controls19=await verifyBar('https:',true);
+assert.match(bar.innerHTML,/Refresh now/);
+await buttons.get('#refreshMesh').onclick();
+await buttons.get('#probeClients').onclick();
+const pingBtn={dataset:{}},output19={};
+controls19.node(pingBtn,output19,{mac:'test-node'});
+await pingBtn.onclick();
+assert.deepEqual(controllerCalls,[{action:'deco-status'},{action:'deco-refresh'},
+    {action:'deco-probes',enabled:true},{action:'deco-ping',mac:'test-node'}]);
+console.log('Deco controls, router service contents and HTTPS gating passed');

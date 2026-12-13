@@ -315,7 +315,9 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
         prev={now,devices:data.devices,names:new Map(list.map(i=>[i.interface,i.l3_device||i.device]))};
         get('#board').textContent=[data.board?.model,data.board?.release?.description].filter(Boolean).join(' · ')||'Board information unavailable';
         get('#stamp').textContent=url?'Last check '+new Date().toLocaleTimeString():snapshotLabel||'Sample data · Offline';
-        if(tab===9 && get('.deco') && current.deco?.captured && current.deco.captured===lastDeco && Date.now()/1000-current.deco.captured<=180)return;
+        if(tab===9 && get('.deco') && current.deco?.captured===lastDeco && (!lastDeco||Date.now()/1000-lastDeco<=180)){
+            mesh.check();return;
+        }
         if(tab===8 && get('#roomName') && (root.activeElement===get('#roomName') || get('#roomName').value!==get('#roomName').defaultValue))return;
         if((tab===8||tab===0) && get('.inspecting'))return;
         if(tab===6 && get('#alias') && root.activeElement===get('#alias'))return;

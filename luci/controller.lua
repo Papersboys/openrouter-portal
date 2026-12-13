@@ -32,7 +32,13 @@ function control()
     req.peer = http.getenv("REMOTE_ADDR") or ""
     local sock = nixio.socket("unix","stream")
     local result
-    local mesh = req.action == "deco-reboot"
+    local actions = { ["deco-status"]=true, ["deco-connect"]=true, ["deco-disconnect"]=true,
+        ["deco-refresh"]=true, ["deco-probes"]=true, ["deco-ping"]=true, ["deco-reboot"]=true }
+    local mesh = actions[req.action]
+    if mesh and http.getenv("HTTPS") ~= "on" then
+        http.status(403, "Forbidden")
+        return
+    end
     local path = mesh and "/tmp/orbit-deco/service.sock" or "/tmp/orbit-control/service.sock"
     if sock and sock:connect(path) then
         sock:setopt("socket","rcvtimeo",30)
@@ -51,5 +57,5 @@ function control()
     if sock then sock:close() end
     http.header("Cache-Control", "no-store")
     http.prepare_content("application/json")
-    http.write_json(result or {error=mesh and "Reboot unconfirmed. Check Deco status before retrying." or "Controls unavailable. Start the optional Orbit service on the Flint."})
+    http.write_json(result or {error=mesh and "Deco service unavailable. Check the connection before retrying." or "Controls unavailable. Start the optional Orbit service on the Flint."})
 end
