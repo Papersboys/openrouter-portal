@@ -1,109 +1,115 @@
-# OpenRouter Portal
+# Orbit
 
-A router-hosted LuCI dashboard for the GL-MT6000. Experimental build, December 12, 2026. No package has been installed. The incomplete Mac experiment in work/mac-prototype is reference material only. Do not deploy it.
+Orbit is a network dashboard for the GL.iNet Flint 2 (GL-MT6000) and TP-Link Deco mesh systems. Select a room to see which devices use its Deco, how much traffic they’re moving, and which internet links are up.
 
-## What the live portal already does
+**Version 0.6 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
 
-The stock GL.iNet 4.8.1 Clients page shows speed, traffic, reserved IP and blocking controls. The Internet page shows individual connections. Multi-WAN tracks reachability using ping and has failover selected. The configured priority is Ethernet 1, Ethernet 2, repeater, tethering, then cellular. The first three reported online. Priority and reachability alone do not establish which path carried a specific connection.
+## Try it offline
 
-System Overview reports ARMv8, OpenWrt 21.02-SNAPSHOT, roughly 1 GB of RAM and 6.41 GB of available storage. Advanced Settings confirms LuCI is installed. This review covered stock screens and read-only API responses, not every LuCI extension.
+Clone the repository and open [preview/index.html](preview/index.html) in a modern browser. The file includes all assets and sample data. You can use it without a router, credentials, or a build step.
 
-## Highest-value additions
-
-1. Combine available links, configured priority, observed active route and a timeline of outages and recoveries. Show unknown when the current route cannot be verified. Distinguish a failed reachability check from an actual switch.
-2. Make devices searchable by name, IP and MAC. Of 61 online entries, 10 showed Unknown. Add owner, room and favorites. The router classified all 61 as LAN, which cannot identify a downstream access point or prove a wired endpoint.
-3. Correlate top talkers with per-link latency, loss and queue statistics. Verify the installed SQM configuration before displaying limits. Never present a configured limit as measured throughput.
-
-## Hosting plan
-
-Orbit is packaged as a LuCI application alongside the stock panel. Serve bundled assets from the router, reuse authenticated LuCI sessions and grant only narrow read permissions. Avoid a second login service, stored router passwords, cloud dependencies and a continuously running Mac. Keep a bounded in-memory history, label gaps after reboot and avoid frequent flash writes.
-
-Before installation verify LuCI package compatibility, access to client counters and active routing state, LAN-only exposure and an uninstall path. Check memory and CPU overhead under load. Leave router changes in the vendor UI initially. Installation and persistence through upgrades remain untested.
-
-## Mesh management — first release requirement
-
-The GL.iNet Clients screen on December 12 showed three online deco-BE11000 entries, three deco-X60 entries and one Eero Home entry. Names are discovery hints. Confirm each system and main node with its controller before drawing links. Keep separate mesh networks separate. Verify AP or router mode, firmware, and whether the Flint can reach the management interface.
-
-| Task | Portal behavior | Evidence required |
-| --- | --- | --- |
-| Organize nodes | Assign room, friendly name and expected network. Store portal labels separately from device settings. | Stable device identity and user confirmation |
-| Find a client | Search once across router and mesh. Show serving node, radio band and last association when available. | Timestamped controller association, never inferred from LAN classification |
-| Diagnose coverage | Show wired or wireless backhaul, parent, signal when available and clients affected by node loss. Compare node events with WAN changes. | Controller topology and fresh status. Distinguish expired access from an offline node. |
-| Manage a node | Offer rename and single-node reboot where verified. Show affected clients, confirm the exact node and verify recovery. Never substitute a network-wide reboot. | Authenticated vendor support for the particular model, mode and firmware |
-| Manage clients | Show available priority, roaming and access controls by provider. Identify where the policy applies. | Confirm supported operations and read back changes. Route unsupported actions to the vendor UI. |
-
-Run integration code on the Flint. Keep the portal usable without cloud access. Use separate vendor authorization, never reuse the router password. If access expires, mark data stale and disable direct changes. Vendor handoffs must be labeled, and do not count as implemented native controls.
-
-First integration test: compare one known client and its serving node against the Deco app, then verify that loss of controller access leaves router monitoring usable. Verify eero ownership and role separately. The Deco owner UI was checked manually. Native controller integration and writes remain untested.
-
-References: [TP-Link Deco web controls](https://community.tp-link.com/en/home/kb/detail/412520), [Deco app controls](https://www.tp-link.com/us/support/faq/1593/), [eero health checks](https://support.eero.com/hc/en-us/articles/218036883-What-is-the-network-health-check-feature).
-
-## Interactive preview
-
-Open `preview/index.html` directly for the dashboard. It runs offline with synthetic measurements and the same UI as the LuCI package. Choose a Deco, open its clients, then choose Manage to try speed limits or pause and resume internet access. Simulated changes persist across tabs until reload. Room labels are stored in this browser.
-
-Open `preview/lab.html` for the separate incident replay and path tracing experiments. The following examples use that lab.
-
-- [NetAlertX network tree](https://docs.netalertx.com/NETWORK_TREE/) inspired the highlighted parent path. Try Devices → Phone 5-2. Live mode must distinguish a configured parent from a measured route.
-- [Uptime Kuma heartbeat bar](https://github.com/louislam/uptime-kuma/blob/master/src/components/HeartbeatBar.vue) inspired the one-minute status blocks. In Activity, compare the two sample incidents. Future collectors must represent missing checks separately from failure.
-- [OpenWISP monitoring](https://openwisp.io/docs/dev/monitoring/user/intro.html) inspired correlated client, link and signal views. Try a mesh node → View connected clients. Real client associations require mesh controller data.
-
-These projects informed the interaction design. None needs to run on the router.
-
-## OpenWrt panel and experimental LuCI package
-
-Run `python3 luci/build.py` followed by `node tests/check.mjs` from the repository root. Run `python3 -m unittest discover -s tests` for the collector and policy tests. The builder generates both previews and `work/luci-app-orbit_0.6.0-1_all.ipk`. The standalone preview uses examples. The package contains the Orbit status panel, menu, read ACL, authenticated control endpoint and optional Python services. It includes failover simulation and excludes demo data, the incident lab and private inventory. No credentials are needed to build it.
-
-The target is LuCI on OpenWrt 21.02 with luci-base, rpcd-mod-luci and a modern browser. Status → Orbit polls system, netifd, device counters, IPv4 leases and optional SQM configuration every five seconds while open. History stays in browser memory for up to 61 samples per interface. Counter resets, missing data and long gaps are shown as gaps. The calculator makes no changes. Tools opens existing LuCI pages, which may require additional privileges. No SSH service, cloud account or background monitor is added.
-
-Device installation remains unverified on GL.iNet firmware. Check installed dependencies, package policy and menu compatibility before deployment. The package has no post-install hooks. LuCI menu caches and rpcd ACLs may need a reload before the entry appears. Removing luci-app-orbit removes its six packaged files. Do not force dependencies or replace vendor firmware.
-
-Source references for the 21.02 branch
-- [LuCI network API](https://github.com/openwrt/luci/blob/openwrt-21.02/modules/luci-base/htdocs/luci-static/resources/network.js)
-- [Status menu](https://github.com/openwrt/luci/blob/openwrt-21.02/modules/luci-mod-status/root/usr/share/luci/menu.d/luci-mod-status.json) and [DHCP lease handling](https://github.com/openwrt/luci/blob/openwrt-21.02/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/40_dhcp.js)
-- [SQM settings and units](https://github.com/openwrt/luci/blob/openwrt-21.02/applications/luci-app-sqm/htdocs/luci-static/resources/view/network/sqm.js)
-
-
-## Version 0.2
-
-Overview shows per-interface RX/TX rates and records up to 30 observed link transitions in the current browser session. Open an interface to inspect its IP configuration and recent throughput. Rates are derived from byte deltas and elapsed time. No external pings or cloud calls run. Gaps in polling can hide changes. GL.iNet interface names are used for the friendly labels.
-
-Mesh groups DHCP hostnames beginning with Deco or eero. Select a candidate and save a room label in browser storage. Labels use MAC addresses where available. Clearing a label removes the saved entry. This does not rename a node on the controller. No topology, association or reachability claims are derived from leases.
-
-The six read operations were exercised against the Flint 2 through its authenticated LuCI endpoint. The firmware returned an empty SQM list during validation. Package tests exercise the view adapter with mocked calls. Package installation, real browser polling on the router and controller writes have not been tested.
-
-## Devices · 0.3
-
-Open Devices from the network map. Choose a node, search the inventory or sort by traffic. Download and upload are the Deco controller's reported KB/s, not radio negotiation rates. The collector matches online clients by MAC against each node's online list. A device seen at multiple nodes or none gets no assignment. Offline devices have no current rate or room. Requests are sequential, so a roaming client can move during a sweep. The timestamp refers to the aggregate sample. Results older than three minutes show as last known.
-
-The additional read permission covers only /tmp/orbit-clients.json. Without a collector, the installed panel falls back to DHCP names and addresses. The root-only temporary JSON contains private device data. No names, passwords or private captures belong in Git.
-
-The optional collector requires Python 3.11+ with [tplink-deco-api 1.2.2](https://github.com/roquerodrigo/tplink-deco-api) and cryptography. Check availability on your firmware first. The IPK includes the Python source but does not install dependencies or start services. Supply a verified PEM certificate for the main Deco. The script requests its owner password interactively. Run it on the router using the following command, substituting the controller's verified LAN address and certificate path.
-
+```sh
+git clone https://github.com/Papersboys/openrouter-portal.git
+cd openrouter-portal
+open preview/index.html  # macOS
 ```
+
+1. On **Network map**, switch to **Client load**. Select **Office** and open its 12 clients.
+2. In **Devices**, search for a name, room, IP address, or MAC address. Select **Moving data** and sort by **Download** to find busy clients.
+3. Choose **Manage**, select **10 / 5**, then **Review limits → Simulate**. Try pausing and resuming internet access. Reload to clear simulated policies.
+4. In **Traffic**, hover, tap, or use the arrow keys on a chart to inspect individual samples.
+5. Return to **Network map → Simulate failover**. Fail Ethernet 1 and Ethernet 2 to see the Wi-Fi repeater take over. **Reset simulation** restores the sample links.
+
+Use the pencil beside a room name to edit its label. Orbit saves labels in the current browser when local storage is available. The Deco controller keeps its original names.
+
+[preview/lab.html](preview/lab.html) is a separate experiment for replaying sample incidents and tracing client paths.
+
+## What the dashboard measures
+
+| View | Data source | How to read it |
+| --- | --- | --- |
+| Network map | Optional Deco collector | Lines show logical membership. Physical backhaul and parent links are unverified. Client load is each node’s share of all online clients. |
+| Devices | Deco snapshot or DHCP leases | Deco reports the serving node, connection band, and observed download and upload in KB/s. A dash means no reading. DHCP alone provides no proof of association or current speed. |
+| Traffic | OpenWrt interface counters | Rates in Mbps come from byte deltas. Missing samples, long polling gaps, and counter resets leave gaps in the chart. |
+| Router | LuCI system, network, lease, and optional SQM data | Review link changes, inventory, leases, queues, and system health. The SQM calculator only estimates settings. |
+
+**Failover is always a simulation.** Orbit chooses the first available link in its display order, starting with `wan`, `secondwan`, `wwan`, and `tethering`. It does not change routes, probe internet reachability, or verify which uplink carried a connection.
+
+## Build and test
+
+Run these commands from the repository root with Python 3, a recent Node.js release, and `tar`. The build and tests use local fixtures and require no router credentials.
+
+```sh
+python3 luci/build.py
+node tests/check.mjs
+python3 -m unittest discover -s tests
+```
+
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.6.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+
+The JavaScript checks cover package contents, permissions, mocked LuCI polling, counter handling, chart inspection, failover, and device dialogs. The Python tests cover Deco client matching and router policy handling with simulated responses.
+
+## Run on the router
+
+The package serves Orbit alongside the stock administration panel. The base dashboard uses an authenticated LuCI session. The two optional Python services run independently on the router.
+
+```mermaid
+flowchart LR
+    UI[Orbit in the browser] -->|Authenticated requests| LuCI
+    LuCI -->|Read status| OpenWrt
+    Deco[Deco controller] -->|Client data| Collector[Optional collector]
+    Collector --> Snapshot[Local JSON snapshot]
+    LuCI -->|Read| Snapshot
+    LuCI -->|Confirmed changes| Controls[Optional control service]
+    Controls -->|Local RPC| Flint[GL.iNet client policies]
+```
+
+### 1. Install the LuCI panel
+
+Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-mod-luci`. Keep a working route back to the stock administration panel. Avoid forcing dependencies or exposing administration ports to the internet.
+
+For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
+
+```sh
+opkg install /tmp/luci-app-orbit_0.6.0-1_all.ipk
+```
+
+Sign in to LuCI and open **Status → Orbit**. The panel polls every five seconds while open and keeps up to 61 samples per interface and 30 link transitions in browser memory. If the menu is missing, check LuCI menu registration and rpcd permissions.
+
+Start with the base panel. It can show interface traffic and DHCP leases without either Python service. Installation does not start the services or install their Python dependencies.
+
+### 2. Add Deco associations and client speeds
+
+The [read-only collector](collector/deco.py) targets Python 3.11+, [tplink-deco-api 1.2.2](https://github.com/roquerodrigo/tplink-deco-api), and `cryptography`. Verify availability on the router. Substitute the main Deco’s private IPv4 address and a verified copy of its leaf certificate in PEM format.
+
+```sh
 python3 /usr/share/orbit/deco.py MAIN_DECO_IP --certificate /path/to/verified-deco.pem --repeat
 ```
 
-Each successful sweep atomically replaces the snapshot. The collector waits 60 seconds before starting another. Stop with Ctrl+C. Remove the snapshot separately when decommissioning. The collector and pinned certificate path have not been tested on the Flint itself. Local tests use python3 -m unittest discover -s tests and node tests/check.mjs after building.
+Enter the Deco owner password at the prompt. Omit `--repeat` for a single capture. Each successful sweep replaces `/tmp/orbit-clients.json` atomically. Repeat mode waits 60 seconds between sweeps.
 
+Compare a known device with the Deco app. Orbit assigns a client only when exactly one node reports its MAC online. A roaming client can appear on multiple nodes during a sweep. **Last known** means the snapshot is more than three minutes old.
 
-## Devices · 0.4 · Optional per-client controls
+### 3. Enable optional client controls
 
-Choose Manage on a device. Pick a download / upload preset in Mbps or enter custom rates. Orbit converts Mbps to the GL.iNet panel's KB/s with a factor of 125. Blank means unlimited for one direction. Clear limits removes the whole cap. Pause adds only that MAC to the existing GL.iNet blocklist. To resume, find the same device under All devices, open Manage and choose Resume internet. Pausing may leave Wi-Fi associated. If the device disappears, use GL.iNet Clients → Access Control → Blocklist. Rules belong to the router and can outlast the Orbit process. A changed private MAC can produce a new identity.
+The [control service](collector/controls.py) targets the GL.iNet 4.8.1 local API and requires Python 3 with `passlib`. Start it in a separate root terminal on the router and enter the Flint admin password at the prompt.
 
-The standalone HTML simulates all actions in memory. The LuCI build requires a root session, a CSRF-checked POST and a separately started local control service. Without the service all writes are unavailable. No settings are changed by installation. The service uses the GL.iNet 4.8.1 local JSON-RPC interface on loopback, a root-only Unix socket, Python 3 and passlib. Confirm compatibility and trusted local administration access before running `python3 /usr/share/orbit/controls.py` in an interactive router terminal. Enter the Flint password only at the prompt. No password is stored. Restart on session expiry. Stop with Ctrl+C. Do not expose administration ports to the internet.
+```sh
+python3 /usr/share/orbit/controls.py
+```
 
-Only restrictions on a different online client with a matching IP, unique MAC and identifiable admin peer are supported. Recognized mesh hostnames are excluded from new restrictions. Device names are not authoritative, so check the MAC and IP at confirmation. The service does not change network acceleration, global access mode or any other device. Policy readback confirms configuration, not measured performance. This version supports blocklist mode and checks acceleration before setting caps. It does not schedule pauses or enforce client-count quotas.
+The [LuCI endpoint](luci/controller.lua) requires a root session and checks the request token. The service uses a private Unix socket and a local router session. Restart it if that session expires.
 
-Validation used real read-only GL.iNet data and simulated changes, including stale-state rejection and failed readback. Installation, loopback login, firmware writes and enforcement remain unverified. See [GL.iNet client controls](https://docs.gl-inet.com/router/en/4/interface_guide/clients/) and [network acceleration limitations](https://docs.gl-inet.com/router/en/4/interface_guide/network_acceleration/).
+- **Set limits** under **Devices → Manage**. Rates are in Mbps. Leave one direction blank for unlimited speed or choose **Clear limits** to remove both caps. New limits require network acceleration to be off.
+- **Pause internet** adds the device MAC to the existing blocklist. The device may stay connected to Wi-Fi. Use **All devices → Manage → Resume internet** to restore access.
+- **Verify the target** by MAC and IP before confirming. New restrictions require a separate, identifiable online client and blocklist mode. Orbit leaves global settings unchanged. Policy readback checks the saved configuration. Test actual throughput separately.
 
+### Stop or remove Orbit
 
-## Dashboard · 0.6
+**Router policies can outlast Orbit.** Resume blocked clients and clear unwanted limits before stopping the control service. If a client disappears, check the stock GL.iNet **Clients → Access Control → Blocklist**.
 
-Network map, Devices and Traffic open directly from the primary navigation. Router groups Overview, Inventory, Leases, SQM, Health and Tools. At phone widths the device table becomes a list of cards.
+Stop each foreground service with Ctrl+C. Remove the package with `opkg remove luci-app-orbit`. Delete `/tmp/orbit-clients.json` separately when retiring the collector. Keep snapshots, certificates, and credentials out of Git.
 
-The LuCI panel opens on Network map. The collector supplies logical Deco membership, node models and observed client associations. The map never infers the backhaul medium from the router's LAN classification. The load bars use the fraction of all online clients on a node, not CPU or bandwidth utilization. Missing associations remain unassigned.
+## Design references
 
-Select a Deco or load bar and choose View clients to open its filtered device list. Local room labels are shared by the map and Devices search. Labels are keyed by the controller's node names and may need re-entry if a node is renamed on the controller. The separate DHCP inventory uses its own labels. Without a Deco feed, the map explains how to enable it. Interface traffic and simulation remain available.
-
-Traffic charts use measured counter deltas. Hover, tap, or use the arrow keys to inspect the time relative to the newest sample. Failover simulation excludes selected links from the displayed priority order without writing configuration or altering traffic measurements. Its result is hypothetical. Reset restores the eligible links. No real failover is triggered.
+The incident lab draws on [NetAlertX’s network tree](https://docs.netalertx.com/NETWORK_TREE/), [Uptime Kuma’s heartbeat bar](https://github.com/louislam/uptime-kuma/blob/master/src/components/HeartbeatBar.vue), and [OpenWISP monitoring](https://openwisp.io/docs/dev/monitoring/user/intro.html). Orbit runs independently of these projects.
