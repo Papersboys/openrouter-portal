@@ -2,7 +2,7 @@
 
 Orbit is a network dashboard for the GL.iNet Flint 2 (GL-MT6000) and TP-Link Deco mesh systems. Select a room to see which devices use its Deco, how much traffic they’re moving, and which internet links are up.
 
-**Version 0.7 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
+**Version 0.8 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
 
 ## Try it offline
 
@@ -16,9 +16,10 @@ open preview/index.html  # macOS
 
 1. On **Network map**, switch to **Client load**. Select **Office** and open its 12 clients.
 2. In **Devices**, search for a name, room, IP address, or MAC address. Select **Moving data** and sort by **Download** to find busy clients.
-3. Choose **Manage**, select **10 / 5**, then **Review limits → Simulate**. Try pausing and resuming internet access. Reload to clear simulated policies.
-4. In **Traffic**, hover, tap, or use the arrow keys on a chart to inspect individual samples.
-5. Return to **Network map → Simulate failover**. Fail Ethernet 1 and Ethernet 2 to see the Wi-Fi repeater take over. **Reset simulation** restores the sample links.
+3. Click **Boost** next to a device. Its row highlights and shows the simulated priority. Click **Undo** to restore its previous limits.
+4. Choose **Manage**, select **10 / 5**, then **Review limits → Simulate**. Try pausing and resuming internet access. Reload to clear simulated policies.
+5. In **Traffic**, hover, tap, or use the arrow keys on a chart to inspect individual samples.
+6. Return to **Network map → Simulate failover**. Fail Ethernet 1 and Ethernet 2 to see the Wi-Fi repeater take over. **Reset simulation** restores the sample links.
 
 Use the pencil beside a room name to edit its label. Orbit saves labels in the current browser when local storage is available. The Deco controller keeps its original names.
 
@@ -46,7 +47,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.7.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.8.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -75,7 +76,7 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.7.0-1_all.ipk
+opkg install /tmp/luci-app-orbit_0.8.0-1_all.ipk
 ```
 
 Sign in to LuCI and open **Status → Orbit**. The panel polls every five seconds while open and keeps up to 61 samples per interface and 30 link transitions in browser memory. If the menu is missing, check LuCI menu registration and rpcd permissions.
@@ -120,9 +121,29 @@ The [LuCI endpoint](luci/controller.lua) requires a root session and checks the 
 - **Pause internet** adds the device MAC to the existing blocklist. The device may stay connected to Wi-Fi. Use **All devices → Manage → Resume internet** to restore access.
 - **Verify the target** by MAC and IP before confirming. New restrictions require a separate, identifiable online client and blocklist mode. Orbit leaves global settings unchanged. Policy readback checks the saved configuration. Test actual throughput separately.
 
+### 5. Boost one device
+
+In **Devices**, click **Boost** on an online client. The action runs immediately. Click **Undo** on that row or **Undo boost** above the list, even if a search hides the client. One device can be boosted at a time.
+
+| Setup | What Boost does |
+| --- | --- |
+| Offline preview | Simulates priority and removes simulated limits until Undo or reload. |
+| Standard Orbit control service | Lifts an existing GL.iNet speed cap. If the device is already uncapped, Orbit explains why there is nothing to change. |
+| Control service with LAN CAKE priority | Adds a higher traffic class for the selected MAC in both directions and lifts its existing cap. |
+
+For optional priority, the router must already have two compatible **LAN-side** root CAKE queues in `diffserv4` mode, one on the LAN interface and one on its ingress IFB. Verify the interface names and that client MAC addresses are visible there. A WAN-only shaper cannot be used for this mode. The example below assumes `br-lan` and `ifb4br-lan`. Run this instead of the standard control service command only if those are the configured queues.
+
+```sh
+python3 /usr/share/orbit/controls.py --boost-queues br-lan ifb4br-lan
+```
+
+This experimental integration requires `tc` with `flower` and `skbedit`. It reserves filter preference 44501 on those queues, matches the client MAC and selects CAKE class 3. Orbit checks for conflicts and reads back the filters. It does not create queues, change multi-WAN routing, or disable acceleration. Priority can help during congestion. It cannot increase the ISP's capacity. See [OpenWrt SQM setup](https://openwrt.org/docs/guide-user/network/traffic-shaping/sqm-details) and [CAKE traffic classification](https://man7.org/linux/man-pages/man8/tc-cake.8.html).
+
+Boost requires a verified online client separate from the admin device, with internet access, matching IP and MAC, and network acceleration off. The service saves a private recovery record in `/etc/orbit/boost.json` before making changes. Undo restores the original caps unless a newer policy exists. Router reboot clears the kernel filters. Use Undo to finish restoring caps after a reboot or interrupted operation. If the device has changed IP or is offline, verify the original limits in GL.iNet Clients. Router enforcement and throughput changes have only been exercised with simulated responses.
+
 ### Stop or remove Orbit
 
-**Router policies can outlast Orbit.** Resume blocked clients and clear unwanted limits before stopping the control service. If a client disappears, check the stock GL.iNet **Clients → Access Control → Blocklist**.
+**Router policies can outlast Orbit.** Undo any active boost, resume blocked clients and clear unwanted limits before stopping the control service. If a client disappears, check the stock GL.iNet **Clients → Access Control → Blocklist**.
 
 Stop each foreground service with Ctrl+C. Remove the package with `opkg remove luci-app-orbit`. Delete `/tmp/orbit-clients.json` separately when retiring the collector. Keep snapshots, certificates, and credentials out of Git.
 

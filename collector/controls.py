@@ -1,4 +1,5 @@
 """Optional on-router Orbit control service. Foreground, local socket, no saved password."""
+import argparse
 import getpass
 import hashlib
 import http.client
@@ -9,6 +10,11 @@ import re
 import socketserver
 import stat
 import time
+
+if __package__:
+    from .boost import Boost, BoostError, Cake
+else:
+    from boost import Boost, BoostError, Cake
 
 SOCKET = '/tmp/orbit-control/service.sock'
 HOST = '127.0.0.1'
@@ -108,6 +114,27 @@ def handle(call, req, sleep=time.sleep):
     raise Denied('Change not confirmed. Check GL.iNet Clients before retrying.')
 
 
+def dispatch(call, req, boost, sleep=time.sleep):
+    action=req.get('action')
+    if action=='boost-status':
+        return boost.describe()
+    if action not in ('boost','unboost'):
+        active=boost.current()
+        if (action in ('limit','clear') and active
+                and active['mac']==req.get('mac','').upper()):
+            raise Denied('Undo boost before editing speed limits.')
+        return handle(call,req,sleep)
+
+    def read():
+        return handle(call,dict(req,action='inspect'),sleep)
+
+    def caps(state,down,up):
+        return handle(call,dict(req,action='limit' if down or up else 'clear',
+                      ip=state['ip'],expected=state,down=down,up=up),sleep)
+
+    return boost.apply(req,read,caps)
+
+
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
         self.connection.settimeout(8)
@@ -115,8 +142,8 @@ class Handler(socketserver.StreamRequestHandler):
             req=json.loads(self.rfile.readline(4096))
             def call(service,method,args):
                 return rpc('call',[self.server.sid,service,method,args])
-            result=dict(state=handle(call,req))
-        except Denied as exc:
+            result=dict(state=dispatch(call,req,self.server.boost))
+        except (Denied,BoostError) as exc:
             result=dict(error=str(exc))
         except Exception:
             result=dict(error='Readback unavailable. Check GL.iNet Clients and the Orbit service.')
@@ -124,14 +151,21 @@ class Handler(socketserver.StreamRequestHandler):
 
 
 if __name__=='__main__':
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--boost-queues',nargs=2,metavar=('LAN','INGRESS_IFB'),
+                        help='Enable priority on existing LAN CAKE diffserv4 queues')
+    args=parser.parse_args()
     os.umask(0o077)
     folder=os.path.dirname(SOCKET)
-    os.makedirs(folder,mode=0o700,exist_ok=True)
-    info=os.lstat(folder)
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid!=0 or info.st_mode&0o077:
-        raise SystemExit('Expected a private directory owned by root')
+    journal='/etc/orbit'
+    for directory in (folder,journal):
+        os.makedirs(directory,mode=0o700,exist_ok=True)
+        info=os.lstat(directory)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid!=0 or info.st_mode&0o077:
+            raise SystemExit('Expected a private directory owned by root')
     with socketserver.UnixStreamServer(SOCKET,Handler) as server:
         try:
+            server.boost=Boost(journal,Cake(*args.boost_queues) if args.boost_queues else None)
             server.sid=login(getpass.getpass('Flint admin password: '))
             print('Orbit controls ready. Stop with Ctrl+C. Restart after router session expiry.')
             try:

@@ -33,8 +33,9 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     <select id=scope aria-label="Device status"><option value=online>Online</option><option value=active>Moving data</option><option value=offline>Offline</option><option value=all>All devices</option></select>
     <select id=order aria-label="Order devices"><option value=total>Most traffic</option><option value=down>Download</option><option value=up>Upload</option><option value=name>Device name</option><option value=node>Mesh node</option><option value=band>Connection</option></select></div>
     <div class="bar legend"><span id=count aria-live=polite></span><span>KB/s · Measured traffic at capture</span></div>
-    <div class="line head"></div><div id=rows></div><div class=foot id=note></div>`;
-    const bindControls=controlDialog(root,mode,send,esc,policies,title);
+    <div class=boostNote role=status aria-live=polite></div><div class="line head"></div><div id=rows></div><div class=foot id=note></div>`;
+    const boost=boostControls(root,mode,send,policies);
+    const bindControls=controlDialog(root,mode,send,esc,policies,title,boost);
     const keys=['name','node','band','down','up'];
     const headings=['Device','Mesh node','Connection','↓ Download','↑ Upload'];
     keys.forEach((k,i)=>{
@@ -82,9 +83,9 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
         }
         $('#rows').innerHTML=rows.map((c,i)=>'<div class=line><div class=id>'+(onTrace?'<button type=button data-trace="'+i+'">'+esc(c.name)+' ↗</button>':'<b>'+esc(c.name)+'</b>')+'<small>'+esc([c.ip,c.mac].filter(Boolean).join(' · '))+'</small></div>'+
             (c.node?'<span class=node style="--tone:'+colors[nodes.indexOf(c.node)%6]+'">'+esc(title(c.node))+'</span>':'<span class=muted>'+(!feed?.leases&&!c.online?'Offline':c.conflict?'Multiple reports':'Unconfirmed')+'</span>')+
-            '<span class=pill>'+esc(band(c.band))+'</span>'+speed(c.down,false)+speed(c.up,true)+'<button type=button class=manage data-control="'+i+'">Manage</button></div>').join('')||'<p>No matching devices.</p>';
+            '<span class=pill>'+esc(band(c.band))+'</span>'+speed(c.down,false)+speed(c.up,true)+'<div class=actions><button type=button class=boost data-boost="'+i+'"></button><button type=button class=manage data-control="'+i+'">Manage</button></div></div>').join('')||'<p>No matching devices.</p>';
         root.querySelectorAll('[data-trace]').forEach(b=>b.onclick=()=>onTrace(rows[b.dataset.trace]));
-        bindControls(rows);
+        boost.bind(rows,clients,stale,bindControls(rows));
         $('#note').textContent=feed?.leases?'Only DHCP leases are available. Connect the Deco collector for mesh nodes and per-device rates.':'Node and traffic readings are collected sequentially. A dash means no reading. Zero means no traffic reported at that moment.';
     }
     $('input').oninput=render;$('#scope').onchange=()=>{if(['all','offline'].includes($('#scope').value))room='';render()};$('#order').onchange=()=>{sort=$('#order').value;reverse=false;render()};
