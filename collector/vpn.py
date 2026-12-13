@@ -1,6 +1,7 @@
 """Single GL.iNet WireGuard policy. Never return keys or endpoints to LuCI."""
 import hashlib
 import json
+import re
 import subprocess
 import time
 
@@ -25,6 +26,14 @@ def handshake(interface, public_key):
     return None
 
 
+def client_id(value):
+    if not isinstance(value,str) or not re.fullmatch(r'(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}',value):
+        raise VpnError('Invalid device identifier.')
+    if int(value[:2],16)&1 or value=='00:00:00:00:00:00':
+        raise VpnError('Invalid device identifier.')
+    return value.upper()
+
+
 class Vpn:
     def __init__(self,call,writable=False,probe=handshake):
         self.call=call
@@ -44,9 +53,14 @@ class Vpn:
         via=rule['via']
         if (via.get('type')!='wireguard' or via.get('via')!='wgclient1'
                 or defaults[0]['via'].get('via')!='novpn'
-                or rule['from']['type']!='default' or rule['to']['type']!='default'
+                or rule['from']['type'] not in ('default','mac') or rule['to']['type']!='default'
                 or raw.get('global_enabled') is not False):
             raise VpnError('Unsupported policy. Review the GL.iNet VPN Dashboard.')
+        members=None
+        if rule['from']['type']=='mac':
+            members=sorted(client_id(v) for v in rule['from']['mac_list'])
+            if not members or len(set(members))!=len(members) or len(members)>64:
+                raise VpnError('Check the device list in the GL.iNet VPN Dashboard.')
         group=via['group_id']
         peers=self.call('wg-client','get_config_list',{'group_id':group})['peers']
         index={p['peer_id']:p for p in peers}
@@ -63,7 +77,7 @@ class Vpn:
                 else 'No handshake' if not stamp else 'Recent handshake' if age<=180 else 'Stale handshake')
         profiles=[dict(id=k,name=str(v.get('name') or '')[:48],
                        monitor=0<int(v.get('persistent_keepalive') or 0)<=60) for k,v in index.items()]
-        return dict(revision=digest,tunnel=rule['tunnel_id'],group=group,profiles=profiles,
+        return dict(members=members,revision=digest,tunnel=rule['tunnel_id'],group=group,profiles=profiles,
                     selected=peer,enabled=enabled,kill=rule['killswitch'],direct=defaults[0]['enabled'],
                     health=health,age=age,writable=self.writable,backup=(self.plan or {}).get('backup'),
                     delay=(self.plan or {}).get('delay',60),event=self.event)
@@ -85,25 +99,66 @@ class Vpn:
         self.call('vpn-client','set_tunnel',patch)
         after=self.read()
         if (after['selected']!=profile or after['enabled']!=enabled or any(
-                after[k]!=state[k] for k in ('tunnel','group','profiles','kill','direct'))):
+                after[k]!=state[k] for k in ('tunnel','group','profiles','kill','direct','members'))):
             raise VpnError('Change unconfirmed. Check the GL.iNet VPN Dashboard.')
         return after
+
+    def device(self,state,req):
+        mac=client_id(req.get('mac'))
+        add=req.get('include')
+        members=state['members']
+        if not state['direct'] or (state['enabled'] and members is None):
+            raise VpnError('Review the active network-wide policy in GL.iNet first.')
+        active=set(members or []) if state['enabled'] else set()
+        if type(add)!=bool or (mac in active)==add or (add and len(active)>=64):
+            raise VpnError('Check the device list in the GL.iNet VPN Dashboard.')
+        if add:
+            clients=self.call('clients','get_list',{})['clients']
+            matches=[c for c in clients if str(c.get('mac')).upper()==mac]
+            if (len(matches)!=1 or matches[0].get('online') is not True or matches[0].get('remote')
+                    or not req.get('ip') or matches[0].get('ip')!=req['ip']):
+                raise VpnError('Verify this online device and its address in GL.iNet.')
+            active.add(mac)
+        else:
+            active.remove(mac)
+        # Never send an empty list. Some firmware treats an empty selector as all clients.
+        plan=self.plan
+        self.stop('Manual only')
+        if not active:
+            return self.change(state,state['selected'],False)
+        target=sorted(active)
+        if members!=target:
+            self.call('vpn-client','set_tunnel',{'tunnel_id':state['tunnel'],
+                      'from':{'type':'mac','mac_list':target}})
+            check=self.read()
+            if (check['members']!=target or any(check[k]!=state[k] for k in
+                    ('tunnel','group','profiles','enabled','selected','kill','direct'))):
+                raise VpnError('Change unconfirmed. Check the GL.iNet VPN Dashboard.')
+            state=check
+        # Set and verify the restricted source BEFORE enabling a dormant rule.
+        after=self.change(state,state['selected'],True)
+        if plan:
+            self.plan=dict(plan,revision=after['revision'])
+            self.event='Monitoring primary'
+        return self.read()
 
     def handle(self,req):
         state=self.read()
         if req['action']=='vpn-status':
             return state
-        if (req.get('action')!='vpn-apply' or not self.writable or req.get('confirm') is not True
+        if (req.get('action') not in ('vpn-apply','vpn-device') or not self.writable or req.get('confirm') is not True
                 or req.get('revision')!=state['revision']):
             raise VpnError('VPN changes unavailable or outdated. Refresh first.')
+        if req.get('previousBackup')!=state['backup'] or req.get('previousDelay')!=state['delay']:
+            raise VpnError('VPN changes unavailable or outdated. Refresh first.')
+        if req['action']=='vpn-device':
+            return self.device(state,req)
         primary,backup,enabled,delay=(req.get(k) for k in ('primary','backup','enabled','delay'))
         valid={p['id']:p['monitor'] for p in state['profiles']}
         if (type(primary)!=int or primary not in valid or type(enabled)!=bool or delay not in (30,60,120)
                 or backup is not None and (type(backup)!=int or backup==primary or not enabled
                     or not valid.get(backup) or not valid[primary])):
             raise VpnError('Choose distinct profiles with keepalive enabled.')
-        if req.get('previousBackup')!=state['backup'] or req.get('previousDelay')!=state['delay']:
-            raise VpnError('VPN changes unavailable or outdated. Refresh first.')
         self.stop('Manual only')
         current=self.change(state,primary,enabled)
         if backup is not None:

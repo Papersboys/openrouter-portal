@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.15.0-1_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.16.0-1_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 const acl=JSON.parse(extract(files,'usr/share/rpcd/acl.d/luci-app-orbit.json'))['luci-app-orbit'];

@@ -144,7 +144,7 @@ class Handler(socketserver.StreamRequestHandler):
             req=json.loads(self.rfile.readline(4096))
             def call(service,method,args):
                 return rpc('call',[self.server.sid,service,method,args])
-            if req.get('action') in ('vpn-status','vpn-apply'):
+            if req.get('action') in ('vpn-status','vpn-apply','vpn-device'):
                 try:
                     result=dict(state=self.server.vpn.handle(req))
                 except VpnError as exc:

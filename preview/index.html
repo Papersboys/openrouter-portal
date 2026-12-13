@@ -46,6 +46,15 @@ const orbitChinese=new Map(Object.entries({
     'A main Deco outage isolates the entire mesh in this simulation.':'在此模拟中，主 Deco 离线会导致整个 Mesh 网络断开。',
     'No connected Deco remains outside the affected branch.':'受影响的分支之外没有可用的在线节点。',
     'Choose a backup for wireless devices. Wired devices stay disconnected.':'为无线设备选择备用节点。有线设备将保持断开。',
+    '1 device':'1 台设备','Device VPN':'设备 VPN','Device scope':'设备范围','Saved device list':'已保存的设备列表','Choose devices':'选择设备',
+    'VPN rule':'VPN 规则','Included':'已加入 VPN 规则','Not included':'未加入 VPN 规则','Remove from VPN':'移出 VPN','Enable VPN for this device':'为此设备启用 VPN',
+    'Check the device list in the GL.iNet VPN Dashboard.':'请检查 GL.iNet VPN 面板中的设备列表。',
+    'Review the active network-wide policy in GL.iNet first.':'请先在 GL.iNet 中检查现有的全网路由策略。',
+    'Verify this online device and its address in GL.iNet.':'请在 GL.iNet 中确认设备在线且地址一致。',
+    'This is the last device. The tunnel will turn off and keep its saved device list.':'这是最后一台设备。隧道将关闭并保留已保存的设备列表。',
+    'This device will return to the direct route. Other VPN devices stay selected.':'此设备将恢复直连。其他 VPN 设备保持不变。',
+    'This device will join the current VPN group. Existing devices stay selected.':'此设备将加入当前 VPN 组。其他设备保持不变。',
+    'This replaces the inactive rule’s device selection and starts the tunnel for this device only.':'这将替换未启用规则的设备列表，并仅为此设备启动隧道。',
     'VPN failover':'VPN 故障切换','Review WireGuard profiles, tunnel status and fallback behavior.':'查看 WireGuard 配置、隧道状态和故障切换方式。',
     'Checking VPN configuration…':'正在读取 VPN 配置…','VPN data unavailable':'暂无 VPN 数据','Refresh':'刷新',
     'Check the VPN service and GL.iNet dashboard before retrying.':'请先检查 VPN 服务和 GL.iNet 管理面板再重试。',
@@ -1027,7 +1036,7 @@ function controlDialog(root, mode, send, esc, states=new Map(), title=node=>node
     const modal=document.createElement('dialog');
     const style=document.createElement('style');
     style.textContent=`
-    .line{grid-template-columns:minmax(160px,1.5fr) minmax(105px,1fr) minmax(85px,.8fr) repeat(2,minmax(85px,.85fr)) 182px}
+    .line{grid-template-columns:minmax(160px,1.5fr) minmax(105px,1fr) minmax(85px,.8fr) repeat(2,minmax(85px,.85fr)) 220px}
     .actions{display:flex;gap:7px;align-items:center}.actions button{flex:1;padding:8px;font-size:13px;white-space:nowrap}
     .boost{display:flex;align-items:center;justify-content:center;gap:5px;background:#123539;color:#78ebd7;border-color:#28605e;font-weight:600}
     .boost svg{width:14px;height:16px;fill:currentColor}.boost[aria-pressed=true]{background:#88efd9;color:#071921}
@@ -1265,7 +1274,7 @@ function nodeSpeed({down,up},compact=false){
         (compact?'':' <span>Mbps</span>')+'</span>';
 }
 
-function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null,policies=new Map(),defaults={}){
+function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null,policies=new Map(),defaults={},vpn=null){
     const root=host.attachShadow({mode:'open'});
     const $=selector=>root.querySelector(selector);
     const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -1275,6 +1284,7 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     root.innerHTML=`<style>
     :host{display:block;font:14px/1.45 system-ui,sans-serif;color:#edf3ff;--muted:#a1b1c8;--mint:#52e5cf;--violet:#abb1ff}
     *{box-sizing:border-box}.bar,.links,.filters{display:flex;align-items:center;flex-wrap:wrap;gap:9px}.bar{justify-content:space-between}
+    .actions .deviceVpn{padding:7px 5px;flex:none}.deviceVpn[aria-pressed=true]{background:#16403e;color:#78ebd7}
     .muted,small{color:var(--muted)}small{font-size:12px}h2{margin:0;font-size:23px;letter-spacing:-.7px}
     .links{margin:18px 0}.links button{flex:1;text-align:left;min-width:108px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .links b{display:block;font-size:21px;margin-top:5px}.links i{display:block;width:100%;height:3px;background:#2a374b;margin-top:8px}
@@ -1372,13 +1382,15 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
         }
         $('#rows').innerHTML=rows.map((c,i)=>'<div class=line><div class=id>'+(onTrace?'<button type=button data-trace="'+i+'">'+esc(c.name)+' ↗</button>':'<b>'+esc(c.name)+'</b>')+'<small>'+esc([c.ip,c.mac].filter(Boolean).join(' · '))+'</small></div>'+
             '<div class=path>'+(c.node?'<span class=node style="--tone:'+colors[nodes.indexOf(c.node)%6]+'">'+esc(title(c.node))+'</span>':'<span class=muted>'+(!feed?.leases&&!c.online?'Offline':c.conflict?'Multiple reports':'Unconfirmed')+'</span>')+
-            '<small>'+esc(band(c.band))+'</small></div>'+speed(c.down,false)+speed(c.up,true)+latency(c)+'<div class=actions><button type=button class=boost data-boost="'+i+'"></button><button type=button class=manage data-control="'+i+'">Manage</button></div></div>').join('')||'<p>No matching devices.</p>';
+            '<small>'+esc(band(c.band))+'</small></div>'+speed(c.down,false)+speed(c.up,true)+latency(c)+'<div class=actions>'+(vpn?'<button type=button class=deviceVpn data-vpn="'+i+'" aria-label="VPN · '+esc(c.name)+'" aria-pressed="'+vpn.included(c.mac)+'">'+(vpn.included(c.mac)?'✓ VPN':'VPN')+'</button>':'')+'<button type=button class=boost data-boost="'+i+'"></button><button type=button class=manage data-control="'+i+'">Manage</button></div></div>').join('')||'<p>No matching devices.</p>';
         root.querySelectorAll('[data-trace]').forEach(b=>b.onclick=()=>onTrace(rows[b.dataset.trace]));
+        if(vpn)root.querySelectorAll('[data-vpn]').forEach(b=>b.onclick=()=>vpn.open(rows[b.dataset.vpn],render));
         boost.bind(rows,clients,stale,bindControls(rows));
         $('#note').textContent=feed?.leases?'Only DHCP leases are available. Connect the Deco collector for mesh nodes and per-device rates.':'LAN latency measures the local path to each device. A device may ignore ping. A dash means no reading. Zero means idle.';
     }
     $('input').oninput=render;$('#scope').onchange=()=>{if(['all','offline'].includes($('#scope').value))room='';render()};$('#order').onchange=()=>{sort=$('#order').value;reverse=false;render()};
     render();
+    if(vpn)vpn.refresh(render);
     return next=>{feed=next;render()};
 }
     function sparkline(rows) {
@@ -1468,7 +1480,7 @@ function overviewUI({get,esc,mbps,age,history,choose,storageKey}) {
     return {dashboard,mesh};
 }
 // This view receives a narrow profile summary. Credentials stay in the local service.
-function vpnView({send,live,esc}){
+function vpnView({send,live,esc,choose}){
     let draft=null;
     function mount(body,feed){
         if(body.querySelector('.vpnPage'))return;
@@ -1488,6 +1500,7 @@ function vpnView({send,live,esc}){
             }
         }
         function draw(s,saved=false){
+            last=s;
             const caption=p=>'#'+p.id+' · '+esc(p.name||'WireGuard');
             const profile=id=>'<span translate=no>'+caption(s.profiles.find(p=>p.id===id))+'</span>';
             const options=s.profiles.map(p=>'<option translate=no value="'+p.id+'">'+caption(p)+'</option>').join('');
@@ -1500,6 +1513,9 @@ function vpnView({send,live,esc}){
               <section><h3>WireGuard · ${s.tunnel}</h3>
                 ${status('Tunnel',s.enabled?'Enabled':'Disabled')}
                 ${status('Selected profile',profile(s.selected))}
+                ${status('Device scope',summary(s))}
+                ${s.members?'<details><summary>Saved device list</summary><p translate=no>'+s.members.map(esc).join(' · ')+'</p></details>':''}
+                <button id=pickDevice>Choose devices →</button>
                 ${status('Handshake',s.health+(Number.isFinite(s.age)&&s.age>=0?' · '+s.age+' s':''))}
                 ${status('Automatic failover',s.backup?'Enabled':'Off')}
                 ${s.backup?status('Backup',profile(s.backup))+status('Recovery window',s.delay+' s'):''}
@@ -1545,11 +1561,13 @@ function vpnView({send,live,esc}){
             rebuild(s.backup);
             primary.onchange=()=>rebuild(null);
             backup.onchange=delay.onchange=enabled.onchange=sync;
+            get('#pickDevice').onclick=()=>choose(7);
             get('#refreshVpn').onclick=()=>{draft=null;load()};
             function preview(test){
                 const p=plan();
                 review.innerHTML='<h3>'+(test?'Simulated primary failure':'Review changes')+'</h3>'+
                     status('Tunnel',p.enabled?'Enabled':'Disabled')+
+                    status('Device scope',summary(s))+
                     status('Primary profile',profile(p.primary))+
                     status('Backup profile',p.backup?profile(p.backup):'Manual only')+
                     (p.backup?status('Recovery window',p.delay+' s'):'')+
@@ -1574,6 +1592,75 @@ function vpnView({send,live,esc}){
         }
         load();
     }
+    let last=null;
+    const summary=s=>s.members==null?'All devices':s.members.length===1?'1 device':s.members.length+' devices';
+    mount.included=mac=>!!(last?.enabled&&(last.members==null||last.members.includes(mac?.toUpperCase())));
+    mount.refresh=async(feed,render)=>{
+        try{last=live?await send({action:'vpn-status'}):draft||feed}
+        catch{last=null}
+        render();
+    };
+    mount.device=async(root,c,feed,render)=>{
+        const modal=document.createElement('dialog');
+        modal.className='meshSim vpnPage';
+        root.append(modal);
+        modal.onclose=()=>modal.remove();
+        const mac=c.mac?.toUpperCase();
+        const heading='<div class=row><h3>Device VPN</h3><button id=closeDeviceVpn>Close</button></div>'+
+            '<p translate=no>'+esc(c.name)+' · '+esc(mac||'—')+' · '+esc(c.ip||'—')+'</p>';
+        function show(html){
+            modal.innerHTML=heading+html;
+            modal.querySelector('#closeDeviceVpn').onclick=()=>modal.close();
+        }
+        show('<p>Checking VPN configuration…</p>');
+        modal.showModal();
+        try{
+            const s=live?await send({action:'vpn-status'}):draft||feed;
+            if(!s)throw Error('VPN data unavailable');
+            last=s;
+            render();
+            if(!modal.open)return;
+            const included=mount.included(mac);
+            const lastOne=included&&s.members?.length===1;
+            const blocked=!s.direct||s.enabled&&s.members==null?'Review the active network-wide policy in GL.iNet first.':
+                !mac||!included&&(!c.ip||c.online===false)?'Verify this online device and its address in GL.iNet.':
+                live&&!s.writable?'Read only. Start the control service with --vpn-writes to allow changes.':'';
+            const profile=s.profiles.find(p=>p.id===s.selected);
+            const action=included?'Remove from VPN':'Enable VPN for this device';
+            const message=lastOne?'This is the last device. The tunnel will turn off and keep its saved device list.':
+                included?'This device will return to the direct route. Other VPN devices stay selected.':
+                s.enabled?'This device will join the current VPN group. Existing devices stay selected.':
+                'This replaces the inactive rule’s device selection and starts the tunnel for this device only.';
+            show('<b class=modeTag>'+(live?'Live router':'Simulation only · No router changes')+'</b>'+
+                '<div class=row><h3>Selected profile</h3><span translate=no>#'+s.selected+' · '+esc(profile.name)+'</span></div>'+
+                '<div class=row><span>VPN rule</span><b>'+(included?'Included':'Not included')+'</b></div>'+
+                '<div class=row><span>Handshake</span><b>'+esc(s.health)+'</b></div>'+
+                '<div class=row><span>VPN kill switch</span><b>'+(s.kill?'Enabled':'Off')+'</b></div>'+
+                '<p class=warn>'+(blocked||message)+'</p>'+
+                (!s.kill?'<p>Traffic may use the internet directly when the tunnel is down.</p>':'')+
+                (blocked?'':'<button id=applyDeviceVpn>'+action+'</button>'));
+            if(blocked)return;
+            modal.querySelector('#applyDeviceVpn').onclick=async()=>{
+                show('<p>Checking VPN configuration…</p>');
+                try{
+                    if(live){
+                        last=await send({action:'vpn-device',confirm:true,include:!included,mac,ip:c.ip,
+                            revision:s.revision,previousBackup:s.backup,previousDelay:s.delay});
+                    }else{
+                        const members=lastOne?[mac]:included?s.members.filter(m=>m!==mac):[...(s.enabled?s.members:[]),mac];
+                        draft=last={...s,members,enabled:!lastOne,health:lastOne?'Disabled':'Simulated',
+                            backup:lastOne?null:s.backup,event:lastOne?'Manual only':'Simulated'};
+                    }
+                    render();
+                    show('<p class=good role=status>'+(live?'Configuration read back. Check handshake status.':'Simulation updated')+'</p>'+
+                        '<b>'+(mount.included(mac)?'Included':'Not included')+'</b>');
+                }catch(e){
+                    last=null;render();
+                    show('<p class=warn role=alert>'+esc(e.message)+'</p><p>Check the VPN service and GL.iNet dashboard before retrying.</p>');
+                }
+            };
+        }catch(e){show('<p class=warn role=alert>'+esc(e.message)+'</p>')}
+    };
     return mount;
 }
 // Used by both the offline demo and the authenticated LuCI view.
@@ -1754,7 +1841,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
         draw();
         if(host.getBoundingClientRect().top<0)host.scrollIntoView({block:'start'});
     };
-    const vpn=vpnView({send,live:!!url,esc});
+    const vpn=vpnView({send,live:!!url,esc,choose});
     const settings=orbitSettings({get,choose,probe,url,snapshotLabel,esc,limit});
     get('#settings').onclick=()=>choose(10);
     const vitals=performancePanel(root,probe,!!url);
@@ -1802,7 +1889,11 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
                 const summary=document.createElement('div');
                 summary.id='deviceWan';
                 body.replaceChildren(summary,box);
-                refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample',null,send,roomFilter,map.label,policies,settings.defaults());
+                refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample',null,send,roomFilter,map.label,policies,settings.defaults(),{
+                    included:vpn.included,
+                    open:(c,render)=>vpn.device(root,c,current.vpn,render),
+                    refresh:render=>vpn.refresh(current.vpn,render)
+                });
             }else refreshClients(feed);
             if(!get('#deviceWan').classList.contains('inspecting'))vitals.draw(get('#deviceWan'));
             return;
@@ -1904,7 +1995,7 @@ function client(i,j){return ['Laptop','Phone','Watch','Speaker','TV','Tablet'][j
 function sampleDevices(){
     const clients=[];
     for(let i=1;i<=6;i++)for(let j=0;j<counts[i];j++){
-        clients.push({i,j,name:client(i,j),node:names[i],ip:'192.0.2.'+(clients.length+1),online:true,
+        clients.push({i,j,mac:'02:00:00:00:01:'+(clients.length+1).toString(16).padStart(2,'0').toUpperCase(),name:client(i,j),node:names[i],ip:'192.0.2.'+(clients.length+1),online:true,
             lanMs:j===4?null:j===2?87.6:2+i+j*1.3,pingTimeout:j===4,band:['band2_4','band5','band6'][j%3],down:j%3===0?i*51+j:0,up:j%3===0?i*3+j:0});
     }
     const nodes=names.slice(1,7);
@@ -1947,7 +2038,7 @@ function showOpenWrt(){
         });
         devices=next;
         const latency={source:'demo',ms:16+Math.cos(t*.42)*2.5+Math.sin(t*2.6)*1.8+(t===18?19:t===42?14:0)};
-        update({vpn:{tunnel:1,selected:2,profiles:[{id:1,name:'North',monitor:true},{id:2,name:'West',monitor:true}],
+        update({vpn:{members:null,tunnel:1,selected:2,profiles:[{id:1,name:'North',monitor:true},{id:2,name:'West',monitor:true}],
             enabled:false,kill:false,direct:true,health:'Disabled',event:'Manual only',backup:null,delay:60},latency,deco:sampleDevices(),board:{model:'GL-MT6000',release:{description:'OpenWrt 21.02 · example readings'}},info,net,devices,leases,sqm},t*5000);
     }
 }

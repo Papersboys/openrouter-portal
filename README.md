@@ -2,7 +2,7 @@
 
 Orbit is a network dashboard for the GL.iNet Flint 2 (GL-MT6000) and TP-Link Deco mesh systems. Select a room to see which devices use its Deco, how much traffic they’re moving, and which internet links are up.
 
-**Version 0.15 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
+**Version 0.16 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
 
 ## English / 简体中文
 
@@ -72,13 +72,24 @@ On **Network map**, **Devices** or **Traffic**, hover, tap or focus a chart and 
 
 **Network map → Simulate failover** models WAN links only. Orbit chooses the first available link in its display order, starting with `wan`, `secondwan`, `wwan`, and `tethering`. It does not change routes, probe internet reachability, or verify which uplink carried a connection.
 
+## VPN for individual devices
+
+Open **Devices → VPN** next to the desired device. Review the device name, IP, MAC, selected WireGuard profile and kill switch before choosing **Enable VPN for this device**. The checkmark shows inclusion in the enabled rule. Confirm handshake and actual traffic separately. When the kill switch is off, traffic may go directly to the internet during a VPN outage.
+
+- Enabling the first device replaces the inactive rule’s selection. Orbit verifies the MAC list before starting the tunnel. Adding another device preserves the active list. Selected devices share the same profile and failover plan.
+- **Remove from VPN** restores direct routing for that device. Removing the last device disables the tunnel and keeps its last saved selection. The VPN tab shows the saved scope even when the tunnel is off.
+- Live changes require the optional control service with `--vpn-writes`. A new device must have a unique matching online entry with the same MAC and IP on the Flint. If a device uses a rotating private address, check its selection again after the address changes. Orbit declines to replace an active all-device rule or change a disabled direct default route.
+- The standalone HTML simulates changes until reset or reload. Device policy writes have only been tested with simulated router responses.
+
+在**设备**页面点击对应设备旁的 **VPN**，核对地址和配置后选择**为此设备启用 VPN**。勾选表示已加入规则。所有选中设备共享同一个 WireGuard 配置和故障切换方案。移出最后一台设备时会关闭隧道。
+
 ## WireGuard failover
 
 Open **VPN** or **Settings → VPN failover**. The left panel shows the last reading. The form edits a draft. In the offline demo, enable the tunnel, pick a different backup profile and choose **Simulate failure**. **Review simulation → Save simulation** keeps the scenario until reset or reload. These actions send no router commands.
 
 **Direct fallback can expose traffic outside the VPN.** Check the kill switch and direct default route before enabling a plan. Orbit displays these settings and leaves them unchanged. Use the [GL.iNet VPN Dashboard](https://docs.gl-inet.com/router/en/4/interface_guide/vpn_dashboard_v4.8/) for changes to routing scope or blocking policy.
 
-The experimental adapter supports a single WireGuard rule on `wgclient1` in policy mode with default source and destination, one direct default route, and saved profiles in the same group. Other configurations are rejected. The authenticated control service reads metadata locally. Only profile IDs, names, monitoring eligibility, a configuration digest and status fields reach the browser. The adapter was tested against live read responses. Router writes and automatic switching were tested with fixtures only.
+The experimental adapter supports a single WireGuard rule on `wgclient1` in policy mode with all clients or an explicit MAC list as the source and the default destination, one direct default route, and saved profiles in the same group. Other configurations are rejected. The authenticated control service reads metadata locally. The VPN view receives profile IDs, names, selected client MAC addresses, monitoring eligibility, a configuration digest and status fields. The adapter was tested against live read responses. Router writes and automatic switching were tested with fixtures only.
 
 - **Read only** is the default for VPN controls. Start the service described below with `--vpn-writes` to allow reviewed tunnel changes. Use **Review changes → Apply to router**. Switching can interrupt traffic across the network. Refresh after applying and confirm connectivity separately.
 - **Automatic failover** requires the `wg` utility and keepalive intervals from 1 to 60 seconds on both profiles. Orbit checks the configured peer every 15 seconds while the service runs. No handshake or a handshake older than 180 seconds starts a 30, 60 or 120 second recovery window. A fresh handshake resets the timer. A telemetry error pauses the monitor. No internet destination is probed by this monitor.
@@ -96,7 +107,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.15.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.16.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -125,7 +136,7 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.15.0-1_all.ipk
+opkg install /tmp/luci-app-orbit_0.16.0-1_all.ipk
 ```
 
 Sign in to LuCI and open **Status → Orbit**. The panel polls every five seconds while open and keeps up to 61 samples per interface and 30 link transitions in browser memory. If the menu is missing, check LuCI menu registration and rpcd permissions.

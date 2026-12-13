@@ -5,7 +5,7 @@ function client(i,j){return ['Laptop','Phone','Watch','Speaker','TV','Tablet'][j
 function sampleDevices(){
     const clients=[];
     for(let i=1;i<=6;i++)for(let j=0;j<counts[i];j++){
-        clients.push({i,j,name:client(i,j),node:names[i],ip:'192.0.2.'+(clients.length+1),online:true,
+        clients.push({i,j,mac:'02:00:00:00:01:'+(clients.length+1).toString(16).padStart(2,'0').toUpperCase(),name:client(i,j),node:names[i],ip:'192.0.2.'+(clients.length+1),online:true,
             lanMs:j===4?null:j===2?87.6:2+i+j*1.3,pingTimeout:j===4,band:['band2_4','band5','band6'][j%3],down:j%3===0?i*51+j:0,up:j%3===0?i*3+j:0});
     }
     const nodes=names.slice(1,7);
@@ -48,7 +48,7 @@ function showOpenWrt(){
         });
         devices=next;
         const latency={source:'demo',ms:16+Math.cos(t*.42)*2.5+Math.sin(t*2.6)*1.8+(t===18?19:t===42?14:0)};
-        update({vpn:{tunnel:1,selected:2,profiles:[{id:1,name:'North',monitor:true},{id:2,name:'West',monitor:true}],
+        update({vpn:{members:null,tunnel:1,selected:2,profiles:[{id:1,name:'North',monitor:true},{id:2,name:'West',monitor:true}],
             enabled:false,kill:false,direct:true,health:'Disabled',event:'Manual only',backup:null,delay:60},latency,deco:sampleDevices(),board:{model:'GL-MT6000',release:{description:'OpenWrt 21.02 · example readings'}},info,net,devices,leases,sqm},t*5000);
     }
 }

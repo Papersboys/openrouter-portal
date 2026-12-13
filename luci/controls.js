@@ -3,7 +3,7 @@ function controlDialog(root, mode, send, esc, states=new Map(), title=node=>node
     const modal=document.createElement('dialog');
     const style=document.createElement('style');
     style.textContent=`
-    .line{grid-template-columns:minmax(160px,1.5fr) minmax(105px,1fr) minmax(85px,.8fr) repeat(2,minmax(85px,.85fr)) 182px}
+    .line{grid-template-columns:minmax(160px,1.5fr) minmax(105px,1fr) minmax(85px,.8fr) repeat(2,minmax(85px,.85fr)) 220px}
     .actions{display:flex;gap:7px;align-items:center}.actions button{flex:1;padding:8px;font-size:13px;white-space:nowrap}
     .boost{display:flex;align-items:center;justify-content:center;gap:5px;background:#123539;color:#78ebd7;border-color:#28605e;font-weight:600}
     .boost svg{width:14px;height:16px;fill:currentColor}.boost[aria-pressed=true]{background:#88efd9;color:#071921}

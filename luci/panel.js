@@ -176,7 +176,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
         draw();
         if(host.getBoundingClientRect().top<0)host.scrollIntoView({block:'start'});
     };
-    const vpn=vpnView({send,live:!!url,esc});
+    const vpn=vpnView({send,live:!!url,esc,choose});
     const settings=orbitSettings({get,choose,probe,url,snapshotLabel,esc,limit});
     get('#settings').onclick=()=>choose(10);
     const vitals=performancePanel(root,probe,!!url);
@@ -224,7 +224,11 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
                 const summary=document.createElement('div');
                 summary.id='deviceWan';
                 body.replaceChildren(summary,box);
-                refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample',null,send,roomFilter,map.label,policies,settings.defaults());
+                refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample',null,send,roomFilter,map.label,policies,settings.defaults(),{
+                    included:vpn.included,
+                    open:(c,render)=>vpn.device(root,c,current.vpn,render),
+                    refresh:render=>vpn.refresh(current.vpn,render)
+                });
             }else refreshClients(feed);
             if(!get('#deviceWan').classList.contains('inspecting'))vitals.draw(get('#deviceWan'));
             return;

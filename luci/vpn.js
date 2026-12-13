@@ -1,5 +1,5 @@
 // This view receives a narrow profile summary. Credentials stay in the local service.
-function vpnView({send,live,esc}){
+function vpnView({send,live,esc,choose}){
     let draft=null;
     function mount(body,feed){
         if(body.querySelector('.vpnPage'))return;
@@ -19,6 +19,7 @@ function vpnView({send,live,esc}){
             }
         }
         function draw(s,saved=false){
+            last=s;
             const caption=p=>'#'+p.id+' · '+esc(p.name||'WireGuard');
             const profile=id=>'<span translate=no>'+caption(s.profiles.find(p=>p.id===id))+'</span>';
             const options=s.profiles.map(p=>'<option translate=no value="'+p.id+'">'+caption(p)+'</option>').join('');
@@ -31,6 +32,9 @@ function vpnView({send,live,esc}){
               <section><h3>WireGuard · ${s.tunnel}</h3>
                 ${status('Tunnel',s.enabled?'Enabled':'Disabled')}
                 ${status('Selected profile',profile(s.selected))}
+                ${status('Device scope',summary(s))}
+                ${s.members?'<details><summary>Saved device list</summary><p translate=no>'+s.members.map(esc).join(' · ')+'</p></details>':''}
+                <button id=pickDevice>Choose devices →</button>
                 ${status('Handshake',s.health+(Number.isFinite(s.age)&&s.age>=0?' · '+s.age+' s':''))}
                 ${status('Automatic failover',s.backup?'Enabled':'Off')}
                 ${s.backup?status('Backup',profile(s.backup))+status('Recovery window',s.delay+' s'):''}
@@ -76,11 +80,13 @@ function vpnView({send,live,esc}){
             rebuild(s.backup);
             primary.onchange=()=>rebuild(null);
             backup.onchange=delay.onchange=enabled.onchange=sync;
+            get('#pickDevice').onclick=()=>choose(7);
             get('#refreshVpn').onclick=()=>{draft=null;load()};
             function preview(test){
                 const p=plan();
                 review.innerHTML='<h3>'+(test?'Simulated primary failure':'Review changes')+'</h3>'+
                     status('Tunnel',p.enabled?'Enabled':'Disabled')+
+                    status('Device scope',summary(s))+
                     status('Primary profile',profile(p.primary))+
                     status('Backup profile',p.backup?profile(p.backup):'Manual only')+
                     (p.backup?status('Recovery window',p.delay+' s'):'')+
@@ -105,5 +111,74 @@ function vpnView({send,live,esc}){
         }
         load();
     }
+    let last=null;
+    const summary=s=>s.members==null?'All devices':s.members.length===1?'1 device':s.members.length+' devices';
+    mount.included=mac=>!!(last?.enabled&&(last.members==null||last.members.includes(mac?.toUpperCase())));
+    mount.refresh=async(feed,render)=>{
+        try{last=live?await send({action:'vpn-status'}):draft||feed}
+        catch{last=null}
+        render();
+    };
+    mount.device=async(root,c,feed,render)=>{
+        const modal=document.createElement('dialog');
+        modal.className='meshSim vpnPage';
+        root.append(modal);
+        modal.onclose=()=>modal.remove();
+        const mac=c.mac?.toUpperCase();
+        const heading='<div class=row><h3>Device VPN</h3><button id=closeDeviceVpn>Close</button></div>'+
+            '<p translate=no>'+esc(c.name)+' · '+esc(mac||'—')+' · '+esc(c.ip||'—')+'</p>';
+        function show(html){
+            modal.innerHTML=heading+html;
+            modal.querySelector('#closeDeviceVpn').onclick=()=>modal.close();
+        }
+        show('<p>Checking VPN configuration…</p>');
+        modal.showModal();
+        try{
+            const s=live?await send({action:'vpn-status'}):draft||feed;
+            if(!s)throw Error('VPN data unavailable');
+            last=s;
+            render();
+            if(!modal.open)return;
+            const included=mount.included(mac);
+            const lastOne=included&&s.members?.length===1;
+            const blocked=!s.direct||s.enabled&&s.members==null?'Review the active network-wide policy in GL.iNet first.':
+                !mac||!included&&(!c.ip||c.online===false)?'Verify this online device and its address in GL.iNet.':
+                live&&!s.writable?'Read only. Start the control service with --vpn-writes to allow changes.':'';
+            const profile=s.profiles.find(p=>p.id===s.selected);
+            const action=included?'Remove from VPN':'Enable VPN for this device';
+            const message=lastOne?'This is the last device. The tunnel will turn off and keep its saved device list.':
+                included?'This device will return to the direct route. Other VPN devices stay selected.':
+                s.enabled?'This device will join the current VPN group. Existing devices stay selected.':
+                'This replaces the inactive rule’s device selection and starts the tunnel for this device only.';
+            show('<b class=modeTag>'+(live?'Live router':'Simulation only · No router changes')+'</b>'+
+                '<div class=row><h3>Selected profile</h3><span translate=no>#'+s.selected+' · '+esc(profile.name)+'</span></div>'+
+                '<div class=row><span>VPN rule</span><b>'+(included?'Included':'Not included')+'</b></div>'+
+                '<div class=row><span>Handshake</span><b>'+esc(s.health)+'</b></div>'+
+                '<div class=row><span>VPN kill switch</span><b>'+(s.kill?'Enabled':'Off')+'</b></div>'+
+                '<p class=warn>'+(blocked||message)+'</p>'+
+                (!s.kill?'<p>Traffic may use the internet directly when the tunnel is down.</p>':'')+
+                (blocked?'':'<button id=applyDeviceVpn>'+action+'</button>'));
+            if(blocked)return;
+            modal.querySelector('#applyDeviceVpn').onclick=async()=>{
+                show('<p>Checking VPN configuration…</p>');
+                try{
+                    if(live){
+                        last=await send({action:'vpn-device',confirm:true,include:!included,mac,ip:c.ip,
+                            revision:s.revision,previousBackup:s.backup,previousDelay:s.delay});
+                    }else{
+                        const members=lastOne?[mac]:included?s.members.filter(m=>m!==mac):[...(s.enabled?s.members:[]),mac];
+                        draft=last={...s,members,enabled:!lastOne,health:lastOne?'Disabled':'Simulated',
+                            backup:lastOne?null:s.backup,event:lastOne?'Manual only':'Simulated'};
+                    }
+                    render();
+                    show('<p class=good role=status>'+(live?'Configuration read back. Check handshake status.':'Simulation updated')+'</p>'+
+                        '<b>'+(mount.included(mac)?'Included':'Not included')+'</b>');
+                }catch(e){
+                    last=null;render();
+                    show('<p class=warn role=alert>'+esc(e.message)+'</p><p>Check the VPN service and GL.iNet dashboard before retrying.</p>');
+                }
+            };
+        }catch(e){show('<p class=warn role=alert>'+esc(e.message)+'</p>')}
+    };
     return mount;
 }
