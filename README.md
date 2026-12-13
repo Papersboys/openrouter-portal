@@ -2,7 +2,7 @@
 
 Orbit is a network dashboard for the GL.iNet Flint 2 (GL-MT6000) and TP-Link Deco mesh systems. Select a room to see which devices use its Deco, how much traffic they’re moving, and which internet links are up.
 
-**Version 0.12 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
+**Version 0.13 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
 
 ## English / 简体中文
 
@@ -30,6 +30,14 @@ open preview/index.html  # macOS
 Use the pencil beside a room name to edit its label. Orbit saves labels in the current browser when local storage is available. The Deco controller keeps its original names.
 
 [preview/lab.html](preview/lab.html) is a separate experiment for replaying sample incidents and tracing client paths.
+
+## Deco outage simulator
+
+On **Network map**, select a node and open **Simulate Deco outage**. Choose a failed node and a destination for its wireless clients. Expand **Moved** and **Disconnected** to see names. Change **Traffic demand** to scale all remaining client rates from 50% to 300%. **Reset simulation** restores baseline demand and clears the outage. Close the dialog to discard the scenario.
+
+The simulator uses a snapshot of assigned online clients. It assumes that dependent nodes lose their backhaul and a main Deco outage isolates the mesh. Wired clients and clients with unknown connection types stay disconnected on affected nodes. Wi-Fi clients move only to a selected connected node outside the affected branch. The numbers show requested traffic assuming the clients can reconnect. The simulator cannot predict coverage, roaming decisions or achievable throughput. It sends no network commands.
+
+在**网络地图**中选择节点，点击**模拟 Deco 离线**。选择接收无线设备的节点，调节流量需求，展开**已转移**和**已断开**查看设备名单。模拟不会更改实际网络设置。
 
 ## Speed and latency
 
@@ -65,7 +73,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.12.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.13.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -94,7 +102,7 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.12.0-1_all.ipk
+opkg install /tmp/luci-app-orbit_0.13.0-1_all.ipk
 ```
 
 Sign in to LuCI and open **Status → Orbit**. The panel polls every five seconds while open and keeps up to 61 samples per interface and 30 link transitions in browser memory. If the menu is missing, check LuCI menu registration and rpcd permissions.

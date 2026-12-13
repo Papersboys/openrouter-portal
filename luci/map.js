@@ -41,6 +41,82 @@ function inspectChart(svg,rows,mbps,times){
     svg.onblur=svg.onpointerleave=()=>box.classList.remove('inspecting');
 }
 
+// Pure what-if calculation. Preserve the original feed and every measured rate.
+function meshScenario(nodes,details,outage,target,factor=1){
+    const blocked=new Set();
+    if(nodes.some(n=>n.id===outage)){
+        blocked.add(outage);
+        // Assume no alternate backhaul. A main Deco failure isolates the entire mesh.
+        if(details[outage]?.main)nodes.forEach(n=>blocked.add(n.id));
+        let size;
+        do{
+            size=blocked.size;
+            for(const n of nodes)if(blocked.has(details[n.id]?.parent))blocked.add(n.id);
+        }while(size!==blocked.size);
+    }
+    const options=nodes.filter(n=>!blocked.has(n.id)&&details[n.id]?.status==='connected');
+    const destination=options.find(n=>n.id===target);
+    const affected=nodes.filter(n=>blocked.has(n.id)).flatMap(n=>n.clients);
+    const moving=destination?affected.filter(c=>/^band(2_4|5|6)(\+band(2_4|5|6))*$/.test(c.band)):[];
+    const moved=new Set(moving);
+    const rows=nodes.map(n=>{
+        const failed=blocked.has(n.id);
+        const clients=failed?[]:n===destination?n.clients.concat(moving):n.clients;
+        const scaled=clients.map(c=>({
+            down:Number.isFinite(c.down)?c.down*factor:null,
+            up:Number.isFinite(c.up)?c.up*factor:null
+        }));
+        return {node:n,failed,count:clients.length,rates:nodeRates(scaled)};
+    });
+    return {options,rows,moving,stranded:affected.filter(c=>!moved.has(c))};
+}
+
+function openMeshScenario(root,feed,focus,label,esc){
+    const nodes=meshLoad(feed),details=feed.details||{};
+    const dialog=document.createElement('dialog');
+    dialog.className='meshSim';
+    dialog.setAttribute('aria-labelledby','meshSimTitle');
+    const option=n=>'<option translate=no value="'+n.i+'">'+esc(label(n.id))+'</option>';
+    dialog.innerHTML=`<div class=row><h3 id=meshSimTitle>Simulate Deco outage</h3><button id=closeSim>Close</button></div>
+        <p>Simulation only · No router changes</p>
+        <div class=simFields>
+        <label>Failed Deco<select id=lost><option value="">No outage</option>${nodes.map(option).join('')}</select></label>
+        <label>Move Wi-Fi clients to<select id=backup></select></label>
+        <label>Traffic demand<select id=demand><option value="0.5">50%</option><option value="1" selected>100%</option><option value="1.5">150%</option><option value="2">200%</option><option value="3">300%</option></select></label></div>
+        <div id=impactSim aria-live=polite></div>
+        <p>Assumes no alternate backhaul. Only Wi-Fi clients can move. Coverage and capacity are unknown. Rates show demand at the selected load.</p>
+        <div class=row><small>Snapshot · ${feed.captured?new Date(feed.captured*1000).toLocaleString():'Sample data'}</small><button id=clearSim>Reset simulation</button></div>`;
+    const get=q=>dialog.querySelector(q);
+    const lost=get('#lost'),backup=get('#backup'),demand=get('#demand');
+    function render(rebuild=false){
+        const source=nodes[lost.value]?.id;
+        if(rebuild){
+            const {options}=meshScenario(nodes,details,source);
+            backup.innerHTML='<option value="">Keep disconnected</option>'+options.map(option).join('');
+            backup.disabled=!source||!options.length;
+        }
+        const {rows,moving,stranded}=meshScenario(nodes,details,source,nodes[backup.value]?.id,Number(demand.value));
+        const max=Math.max(1,...rows.map(r=>Math.max(r.node.clients.length,r.count)));
+        const list=(title,clients)=>'<details><summary>'+title+' · '+clients.length+'</summary><p translate=no>'+clients.map(c=>esc(c.name)).join(' · ')+'</p></details>';
+        get('#impactSim').innerHTML='<div class=simLists>'+list('Moved',moving)+list('Disconnected',stranded)+'</div>'+
+            '<div class=simCompare><small>Deco</small><small>Before</small><small>Simulated</small>'+
+            rows.map(({node,failed,count,rates})=>
+                '<div><b translate=no>'+esc(label(node.id))+'</b>'+(failed?'<small class=warn>Offline</small>':'')+'</div>'+
+                '<div>'+clientCount(node.clients.length)+nodeSpeed(node.rates,true)+'<i style="width:'+100*node.clients.length/max+'%"></i></div>'+
+                '<div>'+clientCount(count)+nodeSpeed(rates,true)+'<i style="width:'+100*count/max+'%"></i></div>'
+            ).join('')+'</div><small>Client traffic · ↓ Download ↑ Upload · Mbps'+partialRates(rows.flatMap(r=>[r.rates,r.node.rates]))+'</small>';
+    }
+    lost.value=String(focus.i);
+    lost.onchange=()=>render(true);
+    backup.onchange=demand.onchange=()=>render();
+    get('#clearSim').onclick=()=>{lost.value='';demand.value='1';render(true)};
+    get('#closeSim').onclick=()=>dialog.close();
+    dialog.onclose=()=>dialog.remove();
+    render(true);
+    root.append(dialog);
+    dialog.showModal();
+}
+
 function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
     const aliases=new Map(),disabled=new Set();
     let selected=null,signal=false,editing=false,simulating=false,notice='';
@@ -110,6 +186,18 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
     .plotBox .rates{display:flex;gap:14px;align-items:baseline;font-size:18px;margin-top:10px;font-variant-numeric:tabular-nums}
     .rates small{font-size:12px;font-weight:500}.plotBox svg{height:82px}
     .focusChart{margin:12px 0 4px}.focusChart output{max-width:100%;white-space:normal;width:max-content}
+    .meshSim{width:min(730px,96%);max-width:96%;max-height:92vh;overflow:auto;color:#edf5ff;background:#101b2b;border:1px solid #35516a;border-radius:18px;padding:20px;font:14px/1.45 system-ui}
+    .meshSim::backdrop{background:#030812cc;backdrop-filter:blur(4px)}
+    .meshSim h3{margin:0;font-size:19px}.meshSim p{font-size:13px;color:#b3c2d9;overflow-wrap:anywhere}.meshSim .row+p{color:#ffd491}
+    .simFields,.simCompare,.simLists{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+    .simFields label{font-size:12px;color:#bed0e5;display:flex;flex-direction:column;justify-content:end}
+    .simFields select{display:block;width:100%;margin-top:5px;background:#19293e;color:white;padding:9px 6px;border:1px solid #385069;border-radius:8px;font:14px system-ui}
+    .simFields select:disabled{opacity:.5}.simLists{grid-template-columns:1fr 1fr;margin:14px 0}
+    .simLists details{background:#143331;color:#78e5c9;border-radius:9px;padding:9px;min-width:0}.simLists details+details{background:#36262a;color:#ffb39d}.simLists summary{cursor:pointer}
+    .simCompare{gap:0;font-size:13px;margin:12px 0}.simCompare>div{padding:8px 4px;border-top:1px solid #293a52;overflow-wrap:anywhere}
+    .simCompare small{display:block}.simCompare>div:nth-child(3n){background:#132b38}.simCompare i{display:block;height:3px;background:#607998;margin-top:5px;border-radius:4px}.simCompare>div:nth-child(3n) i{background:#60e4ce}
+    .simCompare .nodeSpeed{font-size:12px;gap:1px 6px}
+    @media(max-width:560px){.meshSim{padding:12px}.simFields{grid-template-columns:1fr 1fr}.simFields label:last-child{grid-column:1/-1}.simCompare{font-size:12px}.simLists{font-size:12px}}
     .sim{margin:0 0 18px;border-color:#867044}.sim button[aria-pressed=true]{border-color:#67e9cc}
     @container(max-width:860px){.mapGrid{grid-template-columns:1fr}.loadBox{padding:14px;display:grid;grid-template-columns:1fr 1fr}.loadBox>.row,.nodeSummary{grid-column:1/-1}.nodeSummary{margin-top:8px}.sky{padding:12px}.loadBar span span{max-width:65%}}
     @container(max-width:520px){.mainTitle h2{font-size:24px}.mainTitle .row{width:100%}.mainTitle button{flex:1;justify-content:center;font-size:12px;padding:9px 4px}.sky>.row>b{font-size:12px}.sky .switch button{font-size:11px;padding:5px 7px}.stars button b{font-size:11px}.stars button small{font-size:10px}.stars button svg{width:57px}.stars button.hub svg{width:90px}.stars button.hub:before{width:115px}.sky .stars{min-height:405px}.sky .nodeSpeed{gap:0 4px;font-size:11px}.sky .speedKey{font-size:11px}.loadBar{padding:6px;font-size:12px}.loadBar .row{gap:3px}.loadBar span span{max-width:100%;flex-basis:100%}.loadBox>.row{margin-bottom:0}.nodeSummary{grid-row:1; margin:0 0 10px;border:0;border-bottom:1px solid #26384a;padding:0 0 14px}.chartTitle{gap:3px}.sky .status{font-size:11px}}
@@ -145,7 +233,7 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
         const model=data.board?.model?.replace(/^GL.iNet /,'')||'Gateway';
         const pencil='<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/></svg>';
         body.innerHTML=`<div class="mainTitle row"><div><h2>Network map</h2><p>${esc(model)} &nbsp; / &nbsp; ${focus?nodes.length+' Decos &nbsp; / &nbsp; '+online+' online devices':'Deco feed unavailable'}</p></div>
-            <div class=row><button id=toggleSim aria-expanded="${simulating}"><svg aria-hidden="true" stroke="currentColor" stroke-width="1.8" fill="none" viewBox="0 0 24 24"><path d="M3 7h17l-4-4m5 14H4l4 4M20 7l-4 4M4 17l4-4"/></svg>${simulating?'Exit simulation':'Simulate failover'}</button>
+            <div class=row>${focus?'<button id=simDeco>Simulate Deco outage</button>':''}<button id=toggleSim aria-expanded="${simulating}"><svg aria-hidden="true" stroke="currentColor" stroke-width="1.8" fill="none" viewBox="0 0 24 24"><path d="M3 7h17l-4-4m5 14H4l4 4M20 7l-4 4M4 17l4-4"/></svg>${simulating?'Exit simulation':'Simulate failover'}</button>
             <button class=primary id=allClients>All devices →</button></div></div><div id=performance></div><div class=sim ${simulating?'':'hidden'}></div>`+(focus?`<div class=mapGrid><div class=sky>
             <div class=row><b>Mesh topology</b><div class=switch><button id=normal aria-pressed="${!signal}">Nodes</button><button id=weight aria-pressed="${signal}">Client load</button></div></div>
             <div class=speedKey>Client traffic · ↓ Download ↑ Upload · Mbps${partialRates(nodes.map(n=>n.rates))}</div>
@@ -168,6 +256,7 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
         $('#toggleSim').onclick=()=>{simulating=!simulating;disabled.clear();draw(body,data)};
         $('#allClients').onclick=()=>choose(7);
         if(focus){
+            $('#simDeco').onclick=()=>openMeshScenario(root,feed,focus,label,esc);
             body.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{
                 selected=nodes[+b.dataset.pick].id;notice='';editing=false;draw(body,data);
             });

@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.12.0-1_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.13.0-1_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 const acl=JSON.parse(extract(files,'usr/share/rpcd/acl.d/luci-app-orbit.json'))['luci-app-orbit'];
@@ -237,3 +237,25 @@ assert.deepEqual(totals.map(n=>n.rates),[
 assert.equal(translate('Client traffic · ↓ Download ↑ Upload · Mbps · * Partial data'),
     '客户端流量 · ↓ 下载 ↑ 上传 · Mbps · * 部分数据');
 console.log('Per-node speed totals, incomplete data, idle and unassigned clients passed');
+
+const scenario=new Function(panel+';return meshScenario')();
+const network={nodes:['main','office','desk','hall','offline'],clients:[
+    {node:'office',name:'PC',online:true,band:'wired',down:125,up:0},
+    {node:'desk',name:'Phone',online:true,band:'band5+band6',down:250,up:125},
+    {node:'hall',name:'TV',online:true,band:'band5',down:125,up:0},
+    {node:'hall',name:'Watch',online:false,band:'band2_4'}
+]};
+const topology={main:{main:true,status:'connected'},office:{parent:'main',status:'connected'},
+    desk:{parent:'office',status:'connected'},hall:{status:'connected'},offline:{status:'offline'}};
+const baseline=meshLoad(network),original=JSON.stringify(baseline);
+const outage=scenario(baseline,topology,'office','hall',2);
+assert.deepEqual(outage.options.map(n=>n.id),['main','hall']);
+assert.deepEqual(outage.moving.map(c=>c.name),['Phone']);
+assert.deepEqual(outage.stranded.map(c=>c.name),['PC']);
+assert.deepEqual(outage.rows.map(r=>r.count),[0,0,0,2,0]);
+assert.deepEqual(outage.rows[3].rates,{down:'6.00',up:'2.00'});
+assert.equal(scenario(baseline,topology,'main','hall').stranded.length,3);
+assert.equal(scenario(baseline,topology,'office','desk').moving.length,0);
+assert.deepEqual(scenario(baseline,topology).rows.map(r=>r.rates),baseline.map(n=>n.rates));
+assert.equal(JSON.stringify(baseline),original);
+console.log('Deco outage, dependent nodes, wired clients, demand scaling and reset passed');
