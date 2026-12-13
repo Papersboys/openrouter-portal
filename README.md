@@ -1,8 +1,33 @@
 # Orbit
 
-Orbit is a network dashboard for the GL.iNet Flint 2 (GL-MT6000) and TP-Link Deco mesh systems. Select a room to see which devices use its Deco, how much traffic they’re moving, and which internet links are up.
+Orbit brings the GL.iNet Flint 2 (GL-MT6000) and TP-Link Deco mesh into one dashboard. Select a room to see which devices use its Deco, compare download and upload rates, or simulate an outage before changing your network.
 
-**Version 0.18 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. The base package was installed on a GL-MT6000 with firmware 4.8.1. HTTPS sign-in, live WAN polling, DHCP reads, the latency probe and logout were tested. The browser test used a temporary read-only bridge and a single Deco capture. Continuous collection and enforcement of device policies remain unverified on this router.
+[Try the offline demo](#try-it-offline) · [Install on OpenWrt](#run-on-the-router) · [Screenshots](#screenshots) · [Flint 2 test results](#flint-2-test-results)
+
+![Orbit network map with throughput and latency charts, the Family Room main Deco and client counts across six sample nodes](docs/screenshots/network-map.png)
+
+## Screenshots
+
+The login screen comes from the router package. All dashboard screenshots use the offline demo’s sample data. Select a screenshot to see it at full size.
+
+| Router sign-in | Device controls |
+| --- | --- |
+| [![Orbit sign-in form with a blank password field and Chinese language switch](docs/screenshots/login.png)](docs/screenshots/login.png) | [![Office devices moving data, with simulated priority enabled for one speaker](docs/screenshots/devices.png)](docs/screenshots/devices.png) |
+| Use your existing LuCI account over HTTPS. | Filter by Deco, compare LAN latency and undo a simulated boost. |
+| **Traffic · 中文** | **WireGuard failover** |
+| [![中文流量页面显示下载、上传、延迟和选定时间点的接口速率](docs/screenshots/traffic-zh.png)](docs/screenshots/traffic-zh.png) | [![Simulated WireGuard failure with a 60-second recovery window before switching from West to North](docs/screenshots/vpn-failover.png)](docs/screenshots/vpn-failover.png) |
+| 将鼠标悬停在图表上，查看该时刻的上传和下载速率。 | Preview when Orbit would request the backup profile. |
+
+## Flint 2 test results
+
+**Experimental build 0.18.0-2** was installed on a GL-MT6000 running GL.iNet firmware 4.8.1 with OpenWrt 21.02-SNAPSHOT. All nine installed files matched the package checksums.
+
+| Feature | Verified on this setup |
+| --- | --- |
+| LuCI access | HTTPS sign-in opened Orbit. Signed-out requests and reuse of the logged-out session returned HTTP 403. |
+| Router data | The dashboard read DHCP leases and refreshed WAN counters every five seconds. The router also returned a ping measurement. |
+| Deco mesh | A single capture showed six BE11000 and X60 nodes. The Family Room filter selected the main unit’s clients. The English and Chinese views were checked through a temporary read-only bridge. |
+| Optional services | Continuous Deco collection and live policy changes were not tested. The firmware feed offered Python 3.9, while the Deco library requires Python 3.11 or later. See [collecting from a LAN computer](#2-add-deco-associations-and-client-speeds). |
 
 ## English / 简体中文
 
