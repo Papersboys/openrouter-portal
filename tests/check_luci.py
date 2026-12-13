@@ -31,8 +31,7 @@ lua.execute(Path('luci/controller.lua').read_text())
 verify=lua.globals().verify
 for action,folder in [(op,'orbit-deco') for op in ['deco-reboot','deco-status','deco-ping','deco-refresh','deco-probes','deco-connect','deco-disconnect']]+[('inspect','orbit-control'),('vpn-device','orbit-control'),('vpn-status','orbit-control'),('vpn-apply','orbit-control')]:
     path,code,response=verify(action,'root','test-token','POST',True)
-    if folder=='orbit-deco':
-        assert verify(action,'root','test-token','POST',True,'off')[1]==403
+    assert verify(action,'root','test-token','POST',True,'off')[1]==403
     assert path==f'/tmp/{folder}/service.sock' and response.state.accepted
     for user,token,method in [('reader','test-token','POST'),('root','no','POST'),('root','test-token','GET')]:
         assert verify(action,user,token,method,True)==(None,403,None)

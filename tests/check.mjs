@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.19.0-3_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.19.0-5_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 // opkg does not create missing parents when unpacking regular files.
@@ -339,6 +339,9 @@ console.log('Bilingual sign-in, HTTPS restrictions, native LuCI post and passwor
 
 assert.equal(extract(files,'usr/share/orbit/deco_service.py').toString(),read('collector/deco_service.py'));
 assert.equal(extract(files,'etc/init.d/orbit-deco').toString(),read('luci/orbit-deco.init'));
+assert.equal(extract(files,'etc/init.d/orbit-control').toString(),read('luci/orbit-control.init'));
+assert.match(read('luci/orbit-control.init'),/if \[ -f \/etc\/orbit\/vpn-writes \]; then\s+procd_append_param command --vpn-writes\s+fi/);
+assert(read('luci/orbit-control.init').includes('controls.py --local-rpc'));
 const startDeco=new Function('location','window',panel+';return decoControls');
 const controllerCalls=[];
 const buttons=new Map();
@@ -369,3 +372,21 @@ await pingBtn.onclick();
 assert.deepEqual(controllerCalls,[{action:'deco-status'},{action:'deco-refresh'},
     {action:'deco-probes',enabled:true},{action:'deco-ping',mac:'test-node'}]);
 console.log('Deco controls, router service contents and HTTPS gating passed');
+
+// Opening the per-device VPN dialog must never turn on a tunnel.
+const vpnModal={open:false,showModal(){this.open=true},querySelector(){return {}}};
+const buildVpn=new Function('document',panel+';return vpnView')({createElement:()=>vpnModal});
+const clientVpn={mac:'02:00:00:00:00:02',name:'Sample',ip:'192.0.2.2',online:true};
+for(const writable of [false,true]){
+    const operations=[];
+    const screen=buildVpn({live:true,esc:String,send:async req=>{
+        operations.push(req.action);
+        return {writable,enabled:false,direct:true,kill:false,members:null,selected:1,
+                health:'Disabled',profiles:[{id:1,name:'Example'}]};
+    }});
+    await screen.device({append(){}},clientVpn,null,()=>{});
+    assert.deepEqual(operations,['vpn-status']);
+    assert.equal(vpnModal.innerHTML.includes('id=applyDeviceVpn'),writable);
+    assert(vpnModal.innerHTML.includes(writable?'Enable VPN for this device':'Read only.'));
+}
+console.log('Device VPN dialog checks status without changing the tunnel and respects write opt-in');

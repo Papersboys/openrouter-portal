@@ -52,3 +52,55 @@ class TestControls(unittest.TestCase):
         self.ignore=True
         with self.assertRaisesRegex(Denied,'not confirmed'):self.run_action('pause')
         self.assertEqual(len(self.writes),1)
+
+
+class ManagedControls(unittest.TestCase):
+    def test_loopback_only_and_method_scope(self):
+        import io
+        import json
+        from unittest.mock import patch
+        from collector.controls import local_call, rpc
+        with patch('collector.controls.http.client.HTTPConnection') as connection:
+            http = connection.return_value
+            def response():
+                reply = io.BytesIO(b'{"result":{"clients":[]}}')
+                reply.status = 200
+                return reply
+            http.getresponse.side_effect = response
+            self.assertEqual(local_call('clients', 'get_list', {}), {'clients': []})
+            connection.assert_called_once_with('127.0.0.1', timeout=8)
+            method, path, body, headers = http.request.call_args.args
+            self.assertEqual((method, path, headers['glinet']), ('POST', '/rpc', '1'))
+            self.assertEqual(json.loads(body)['params'], ['', 'clients', 'get_list', {}])
+            for service, name in [('vpn-client', 'set_tunnel'), ('system', 'reboot')]:
+                with self.assertRaises(Denied):
+                    local_call(service, name, {})
+            self.assertEqual(http.request.call_count, 1)
+            local_call('vpn-client', 'set_tunnel', {'enabled': False}, vpn_writes=True)
+            self.assertEqual(json.loads(http.request.call_args.args[2])['params'][1:3],
+                             ['vpn-client', 'set_tunnel'])
+            with self.assertRaises(Denied):
+                local_call('system', 'reboot', {}, vpn_writes=True)
+            rpc('challenge', {'username': 'root'})
+            self.assertNotIn('glinet', http.request.call_args.args[3])
+
+    def test_restart_preserves_live_socket_and_regular_files(self):
+        import socket
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from collector.controls import remove_stale_socket
+        with TemporaryDirectory() as folder:
+            path = str(Path(folder) / 'ctl')
+            remove_stale_socket(path)
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+                server.bind(path)
+                server.listen()
+                with self.assertRaises(SystemExit):
+                    remove_stale_socket(path)
+                self.assertTrue(Path(path).is_socket())
+            remove_stale_socket(path)
+            self.assertFalse(Path(path).exists())
+            Path(path).write_text('keep')
+            with self.assertRaises(SystemExit):
+                remove_stale_socket(path)
+            self.assertEqual(Path(path).read_text(), 'keep')

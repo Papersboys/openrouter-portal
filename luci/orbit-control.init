@@ -1,0 +1,22 @@
+#!/bin/sh /etc/rc.common
+START=97
+USE_PROCD=1
+
+start_service() {
+    local base=/opt/orbit-deco
+    procd_open_instance
+    if [ -x "$base/loader" ] && [ -x "$base/bin/python3.12" ]; then
+        procd_set_param command "$base/loader" "$base/bin/python3.12"
+    elif [ -x /usr/bin/python3 ]; then
+        procd_set_param command /usr/bin/python3
+    else
+        echo "Orbit controls require Python 3" >&2
+        return 1
+    fi
+    procd_append_param command -EBs /usr/share/orbit/controls.py --local-rpc
+    if [ -f /etc/orbit/vpn-writes ]; then
+        procd_append_param command --vpn-writes
+    fi
+    procd_set_param respawn 3600 5 3
+    procd_close_instance
+}

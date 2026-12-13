@@ -30,15 +30,15 @@ function control()
         return
     end
     req.peer = http.getenv("REMOTE_ADDR") or ""
-    local sock = nixio.socket("unix","stream")
     local result
     local actions = { ["deco-status"]=true, ["deco-connect"]=true, ["deco-disconnect"]=true,
         ["deco-refresh"]=true, ["deco-probes"]=true, ["deco-ping"]=true, ["deco-reboot"]=true }
     local mesh = actions[req.action]
-    if mesh and http.getenv("HTTPS") ~= "on" then
+    if http.getenv("HTTPS") ~= "on" then
         http.status(403, "Forbidden")
         return
     end
+    local sock = nixio.socket("unix","stream")
     local path = mesh and "/tmp/orbit-deco/service.sock" or "/tmp/orbit-control/service.sock"
     if sock and sock:connect(path) then
         sock:setopt("socket","rcvtimeo",30)

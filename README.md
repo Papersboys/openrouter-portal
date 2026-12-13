@@ -20,14 +20,14 @@ The login screen comes from the router package. All dashboard screenshots use th
 
 ## Flint 2 test results
 
-**Experimental build 0.19.0-3** was installed on a GL-MT6000 running GL.iNet firmware 4.8.1 with OpenWrt 21.02-SNAPSHOT. All eleven installed files matched the package checksums.
+**Experimental build 0.19.0-5** was installed on a GL-MT6000 running GL.iNet firmware 4.8.1 with OpenWrt 21.02-SNAPSHOT. All twelve installed files matched the package checksums.
 
 | Feature | Verified on this setup |
 | --- | --- |
 | LuCI access | HTTPS sign-in opened Orbit. Signed-out requests and reuse of the logged-out session returned HTTP 403. |
 | Router data | The dashboard read DHCP leases and refreshed WAN counters every five seconds. The router also returned a ping measurement. |
 | Deco mesh | The on-router service connected to six BE11000 and X60 nodes. Browser checks through a restricted local bridge covered a node ping, a manual refresh in Chinese, and canceling the satellite reboot review. No physical node was restarted. |
-| Optional services | The Deco service used an isolated Python runtime. [Live mesh setup](#2-add-deco-associations-and-client-speeds) is separate from the optional client policy service. Device and VPN policy writes remain unverified on hardware. |
+| Device controls | The managed control service restarted independently of Deco. The Chinese device dialogs showed the live access policy, speed caps and per-device VPN action. The VPN configuration stayed unchanged. Actual device and VPN writes were tested with fixtures only. |
 
 ## English / 简体中文
 
@@ -146,7 +146,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.19.0-3_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.19.0-5_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -177,7 +177,7 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.19.0-3_all.ipk
+opkg install /tmp/luci-app-orbit_0.19.0-5_all.ipk
 ```
 
 Open the LuCI HTTPS listener at `/orbit/` or sign in to LuCI and open **Status → Orbit**. On the tested firmware, LuCI used port 8443 for HTTPS. Verify the router certificate before entering credentials.
@@ -257,13 +257,30 @@ The collector rechecks the target and attached clients. It rejects a main unit, 
 
 ### 4. Enable optional client controls
 
-The [control service](collector/controls.py) targets the GL.iNet 4.8.1 local API and requires Python 3 with `passlib`. Start it in a separate root terminal on the router and enter the Flint admin password at the prompt.
+The [control service](collector/controls.py) runs separately from [Deco](#2-add-deco-associations-and-client-speeds). A working mesh map alone does not enable device controls. The [OpenWrt startup script](luci/orbit-control.init) uses the isolated Python runtime described above or a system Python 3 installation with the standard library. On the tested Flint 2 it uses [GL.iNet’s on-router RPC interface](https://forum.gl-inet.com/t/i-need-to-log-and-save-to-nas-the-user-traffic-on-my-x3000/56867) on loopback. It stores no administrator password and opens no network listener.
+
+Run the following as root on the Flint to enable client management now and after reboot. VPN settings remain read-only by default.
 
 ```sh
-python3 /usr/share/orbit/controls.py
+/etc/init.d/orbit-control enable
+/etc/init.d/orbit-control start
+/etc/init.d/orbit-control status
 ```
 
-The [LuCI endpoint](luci/controller.lua) requires a root session and checks the request token. The service uses a private Unix socket and a local router session. Restart it if that session expires.
+**If Orbit shows “Controls unavailable” or “控制不可用”**, check that the service is running and `/tmp/orbit-control/service.sock` exists. If needed, run `/etc/init.d/orbit-control restart`, allow a few seconds for startup, then reopen **Devices → Manage** or **Devices → VPN** over HTTPS. The [LuCI endpoint](luci/controller.lua) verifies the root session and request token and sends requests over a private Unix socket. A working service still requires compatible GL.iNet firmware.
+
+**Optional VPN changes.** To allow root administrators to apply reviewed VPN changes, create the opt-in file after the service has created its private directory.
+
+```sh
+touch /etc/orbit/vpn-writes
+/etc/init.d/orbit-control restart
+```
+
+The startup script adds `--vpn-writes` only when that file exists. This makes the controls available without starting a tunnel or changing the device list. To restore read-only VPN access, remove `/etc/orbit/vpn-writes` and restart the service. A restart clears any active Orbit failover plan.
+
+如提示“控制不可用”，请检查 Flint 上的 `orbit-control` 服务。通过 HTTPS 登录后，选择 **设备 → 管理** 查看限速和上网权限，或选择 **设备 → VPN** 核对设备、配置和断线保护。只有确认启用后才会改变 VPN 规则。
+
+**Interactive alternative.** Stop the managed service before running `python3 /usr/share/orbit/controls.py` in a root terminal. This mode requires `passlib` and prompts for the Flint admin password. Restart it if its local session expires.
 
 - **Set limits** under **Devices → Manage**. Rates are in Mbps. Leave one direction blank for unlimited speed or choose **Clear limits** to remove both caps. New limits require network acceleration to be off.
 - **Pause internet** adds the device MAC to the existing blocklist. The device may stay connected to Wi-Fi. Use **All devices → Manage → Resume internet** to restore access.
@@ -293,7 +310,7 @@ Boost requires a verified online client separate from the admin device, with int
 
 **Router policies can outlast Orbit.** Undo any active boost, resume blocked clients and clear unwanted limits before stopping the control service. If a client disappears, check the stock GL.iNet **Clients → Access Control → Blocklist**.
 
-For the managed service, choose **Deco → Disconnect**, then run `/etc/init.d/orbit-deco stop` and `/etc/init.d/orbit-deco disable`. The private runtime and controller configuration under `/opt/orbit-deco` are separate from the IPK. Stop any foreground services with Ctrl+C. Remove the package with `opkg remove luci-app-orbit`. Delete `/tmp/orbit-clients.json` separately when retiring the collector. Keep snapshots, certificates, and credentials out of Git.
+For managed device controls, run `/etc/init.d/orbit-control stop` and `/etc/init.d/orbit-control disable`. Remove the optional `/etc/orbit/vpn-writes` flag if present. For the mesh service, choose **Deco → Disconnect**, then run `/etc/init.d/orbit-deco stop` and `/etc/init.d/orbit-deco disable`. The private runtime and controller configuration under `/opt/orbit-deco` are separate from the IPK. Stop any foreground services with Ctrl+C. Remove the package with `opkg remove luci-app-orbit`. Delete `/tmp/orbit-clients.json` separately when retiring the collector. Keep snapshots, certificates, and credentials out of Git.
 
 ## Integration references
 

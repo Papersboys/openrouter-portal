@@ -1,5 +1,6 @@
-"""Optional on-router Orbit control service. Foreground, local socket, no saved password."""
+"""Optional on-router Orbit control service. Private socket, no saved password."""
 import argparse
+import fcntl
 import getpass
 import hashlib
 import http.client
@@ -7,6 +8,7 @@ import ipaddress
 import json
 import os
 import re
+import socket
 import socketserver
 import stat
 import time
@@ -26,11 +28,15 @@ class Denied(Exception):
     pass
 
 
-def rpc(method, params):
+def rpc(method, params, *, local=False):
     conn = http.client.HTTPConnection(HOST, timeout=8)
     try:
         body = json.dumps(dict(jsonrpc='2.0', id=1, method=method, params=params))
-        conn.request('POST', '/rpc', body, {'Content-Type':'application/json'})
+        headers = {'Content-Type':'application/json'}
+        if local:
+            # GL.iNet on-router RPC. The destination is always literal loopback.
+            headers['glinet'] = '1'
+        conn.request('POST', '/rpc', body, headers)
         r = conn.getresponse()
         if r.status != 200:
             raise Denied('Router API unavailable.')
@@ -40,6 +46,21 @@ def rpc(method, params):
         return msg['result']
     finally:
         conn.close()
+
+
+def local_call(service, method, args, *, vpn_writes=False):
+    # Never proxy arbitrary browser-supplied RPC names. VPN changes require opt-in.
+    allowed = {
+        ('clients', 'get_list'), ('system', 'get_status'),
+        ('black_white_list', 'get_config'), ('black_white_list', 'set_single_mac'),
+        ('qos', 'set_speed_limit_rule'), ('qos', 'remove_speed_limit_rule'),
+        ('vpn-client', 'get_tunnel'), ('wg-client', 'get_config_list'),
+    }
+    if vpn_writes:
+        allowed.add(('vpn-client', 'set_tunnel'))
+    if (service, method) not in allowed:
+        raise Denied('Unknown action.')
+    return rpc('call', ['', service, method, args], local=True)
 
 
 def login(password):
@@ -142,8 +163,7 @@ class Handler(socketserver.StreamRequestHandler):
         self.connection.settimeout(8)
         try:
             req=json.loads(self.rfile.readline(4096))
-            def call(service,method,args):
-                return rpc('call',[self.server.sid,service,method,args])
+            call=self.server.call
             if req.get('action') in ('vpn-status','vpn-apply','vpn-device'):
                 try:
                     result=dict(state=self.server.vpn.handle(req))
@@ -160,11 +180,29 @@ class Handler(socketserver.StreamRequestHandler):
         self.wfile.write(json.dumps(result).encode()+b'\n')
 
 
+def remove_stale_socket(path):
+    # Under the service lock, recover from SIGTERM or a crash. Preserve an
+    # active listener (including older releases) and any non-socket file.
+    if not os.path.lexists(path):
+        return
+    if not stat.S_ISSOCK(os.lstat(path).st_mode):
+        raise SystemExit('Unexpected file at control socket path')
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+        probe.settimeout(1)
+        try:
+            probe.connect(path)
+        except ConnectionRefusedError:
+            os.unlink(path)
+        else:
+            raise SystemExit('Orbit controls already running')
+
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--boost-queues',nargs=2,metavar=('LAN','INGRESS_IFB'),
                         help='Enable priority on existing LAN CAKE diffserv4 queues')
     parser.add_argument('--vpn-writes',action='store_true',help='Allow reviewed WireGuard profile changes and failover')
+    parser.add_argument('--local-rpc',action='store_true',help='Use GL.iNet on-router RPC without a password')
     args=parser.parse_args()
     os.umask(0o077)
     folder=os.path.dirname(SOCKET)
@@ -174,13 +212,20 @@ if __name__=='__main__':
         info=os.lstat(directory)
         if not stat.S_ISDIR(info.st_mode) or info.st_uid!=0 or info.st_mode&0o077:
             raise SystemExit('Expected a private directory owned by root')
+    lock = open(os.path.join(folder,'service.lock'), 'a')
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    remove_stale_socket(SOCKET)
     with socketserver.UnixStreamServer(SOCKET,Handler) as server:
         try:
             server.boost=Boost(journal,Cake(*args.boost_queues) if args.boost_queues else None)
-            server.sid=login(getpass.getpass('Flint admin password: '))
-            print('Orbit controls ready. Stop with Ctrl+C. Restart after router session expiry.')
+            if args.local_rpc:
+                server.call=lambda service,method,params:local_call(service,method,params,vpn_writes=args.vpn_writes)
+            else:
+                server.sid=login(getpass.getpass('Flint admin password: '))
+                server.call=lambda service,method,args:rpc('call',[server.sid,service,method,args])
+                print('Orbit controls ready. Stop with Ctrl+C. Restart after router session expiry.')
             try:
-                server.vpn=Vpn(lambda service,method,args:rpc('call',[server.sid,service,method,args]),args.vpn_writes)
+                server.vpn=Vpn(server.call,args.vpn_writes)
                 server.timeout=1
                 next_check=0
                 while True:
