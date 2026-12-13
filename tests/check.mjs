@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.19.0-12_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.19.0-13_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 // opkg does not create missing parents when unpacking regular files.
@@ -537,4 +537,46 @@ console.log('Device VPN dialog checks status without changing the tunnel and res
     assert.deepEqual(await savedVpns(async()=>({items:{},total:0})),[]);
     await assert.rejects(savedVpns(async()=>({items:{},total:3})));
     console.log('Saved VPN pagination, empty LuCI arrays, offline preview, protocol and search filters passed');
+}
+
+{
+    const {orbitPosition,refreshOrbitView}=new Function(panel+';return {orbitPosition,refreshOrbitView}')();
+    const listeners={},stored=new Map();
+    const win={scrollY:740,location:{pathname:'/orbit'},performance:{getEntriesByType:()=>[{type:'reload'}]},
+        sessionStorage:{getItem:k=>stored.get(k),removeItem:k=>stored.delete(k),setItem:(k,v)=>stored.set(k,v)},
+        addEventListener:(type,f)=>listeners[type]=f,requestAnimationFrame:f=>f(),
+        scrollTo:({top})=>{win.scrollY=top}};
+    const view={tab:11,tunnel:23,protocol:'wireguard'};
+    const start=orbitPosition(win);
+    assert.equal(start.saved,null);
+    start.remember(()=>view);
+    listeners.pagehide();
+    const after=orbitPosition(win);
+    assert.deepEqual(after.saved,{...view,y:740});
+    assert.equal(orbitPosition(win).saved,null);
+    let loaded;
+    win.scrollY=0;
+    after.restore(new Promise(resolve=>loaded=resolve),()=>true);
+    assert.equal(win.scrollY,0);
+    loaded();
+    await Promise.resolve();
+    assert.equal(win.scrollY,740);
+    win.scrollY=84;
+    after.restore(Promise.resolve(),()=>true);
+    listeners.wheel();
+    await Promise.resolve();
+    assert.equal(win.scrollY,84);
+    const scroller={scrollTop:41,scrollLeft:122,isConnected:true},replacement={};
+    refreshOrbitView(win,{querySelector:()=>scroller.isConnected?scroller:replacement},()=>{
+        scroller.isConnected=false;
+        win.scrollY=0;
+    });
+    assert.equal(win.scrollY,84);
+    assert.deepEqual(replacement,{scrollTop:41,scrollLeft:122});
+    listeners.pagehide();
+    win.performance.getEntriesByType=()=>[{type:'navigate'}];
+    assert.equal(orbitPosition(win).saved,null);
+    win.sessionStorage.getItem=()=>{throw Error('Disabled')};
+    assert.equal(orbitPosition(win).saved,null);
+    console.log('Refresh preserves page and nested offsets, waits for VPN, respects user scrolling and ignores fresh visits');
 }

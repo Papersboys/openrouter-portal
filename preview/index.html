@@ -782,9 +782,9 @@ function openMeshScenario(root,feed,focus,label,esc){
     dialog.showModal();
 }
 
-function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
+function networkMap({root,vitals,initialNode,esc,choose,history,mbps,storageKey,live}){
     const aliases=new Map(),disabled=new Set();
-    let selected=null,signal=false,editing=false,simulating=false,notice='';
+    let selected=initialNode,signal=false,editing=false,simulating=false,notice='';
     try{for(const [id,name] of JSON.parse(localStorage.getItem(storageKey)||'[]'))if(typeof name==='string')aliases.set(id,name)}catch{}
     const label=id=>aliases.get(id)||String(id).replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
     const colors=['#6ce1cd','#9fa7ff','#f2ba72','#79c6ff','#ee92bf','#bada79'];
@@ -1006,7 +1006,7 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
             }
         });
     }
-    return {draw,label};
+    return {draw,label,position:()=>({node:selected})};
 }
 // Controller values are untrusted. Only allow links to the collector's private IPv4 host.
 function decoPortal(host){
@@ -1154,9 +1154,10 @@ function decoControls({root,live,send,esc}){
     return {check,node,render};
 }
 
-function decoManager({root,choose,esc,label,live,send}){
+function decoManager({root,choose,esc,label,live,send,initial}){
     const controls=decoControls({root,live,send,esc});
-    let chosen,section=0,reveal=false,notice='',pending=false,review=null,failed=false;
+    let chosen=initial?.node,section=[0,1,2].includes(initial?.section)?initial.section:0;
+    let reveal=false,notice='',pending=false,review=null,failed=false;
     const names=['Nodes','Wi-Fi','Maintenance'];
     const bands={band2_4:'2.4 GHz',band5:'5 GHz',band5_1:'5 GHz',band5_2:'5 GHz · 2',band6:'6 GHz',iot:'IoT',mlo:'MLO',wired:'Ethernet',ethernet:'Ethernet'};
     const band=k=>Object.hasOwn(bands,k)?bands[k]:k;
@@ -1323,7 +1324,7 @@ function decoManager({root,choose,esc,label,live,send}){
         }
         controls.check();
     }
-    return {draw,check:controls.check,open(id){if(id)chosen=id;review=null;section=0;notice='';reveal=false}};
+    return {draw,position:()=>({node:chosen,section}),check:controls.check,open(id){if(id)chosen=id;review=null;section=0;notice='';reveal=false}};
 }
 function controlDialog(root, mode, send, esc, states=new Map(), title=node=>node, boost=null) {
     const demo = mode!=='live';
@@ -1613,7 +1614,7 @@ function nodeSpeed({down,up},compact=false){
         (compact?'':' <span>Mbps</span>')+'</span>';
 }
 
-function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null,policies=new Map(),defaults={},vpn=null){
+function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null,policies=new Map(),defaults={},vpn=null,resume=null){
     const root=host.attachShadow({mode:'open'});
     const $=selector=>root.querySelector(selector);
     const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -1665,6 +1666,13 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     <div class="bar legend"><span id=count aria-live=polite></span><span id=pathInfo></span></div>
     <div class=boostNote role=status aria-live=polite></div><div class="line head"></div><div id=rows></div><div class=foot id=note></div>`;
     $('#scope').value=initialRoom?'online':defaults.scope||'online';
+    if(resume){
+        const prefs=deviceDefaults(resume);
+        sort=prefs.order;
+        reverse=resume.reverse===true;
+        $('#scope').value=prefs.scope;
+        if(typeof resume.query==='string')$('input').value=resume.query;
+    }
     $('#order').value=sort;
     const boost=boostControls(root,mode,send,policies);
     const bindControls=controlDialog(root,mode,send,esc,policies,title,boost);
@@ -1734,7 +1742,9 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     $('input').oninput=render;$('#scope').onchange=()=>{if(['all','offline'].includes($('#scope').value))room='';render()};$('#order').onchange=()=>{sort=$('#order').value;reverse=false;render()};
     render();
     if(vpn)vpn.refresh(render);
-    return next=>{feed=next;render()};
+    const update=next=>{feed=next;render()};
+    update.position=()=>({room,scope:$('#scope').value,order:sort,reverse,query:$('input').value});
+    return update;
 }
     function sparkline(rows) {
         const peak=Math.max(0.1,...rows.flat().filter(Number.isFinite));
@@ -1770,9 +1780,9 @@ function rememberTransitions(previous, current, log, timestamp) {
     log.length=Math.min(log.length,30);
 }
 
-function overviewUI({get,esc,mbps,age,history,choose,storageKey}) {
+function overviewUI({get,esc,initialNode,mbps,age,history,choose,storageKey}) {
     const labels = {wan:'Ethernet 1',secondwan:'Ethernet 2',wwan:'Wi-Fi repeater',tethering:'Tethering'};
-    let aliases={}, selected='', failed=false;
+    let aliases={}, selected=initialNode||'', failed=false;
     try{aliases=JSON.parse(localStorage.getItem(storageKey)||'{}')||{}}catch{failed=true}
     function dashboard(body,data,events){
         const links=uplinks(data.net);
@@ -1820,7 +1830,7 @@ function overviewUI({get,esc,mbps,age,history,choose,storageKey}) {
             get('[role=status]').textContent=failed?'Session only · storage unavailable':value?'Label saved in this browser':'Label cleared';
         };
     }
-    return {dashboard,mesh};
+    return {dashboard,mesh,position:()=>({node:selected})};
 }
 async function savedVpns(send){
     const rows=[];
@@ -1868,7 +1878,7 @@ function vpnView({send,live,esc,choose}){
                 '#'+p.tunnel+' · '+esc(p.name)+' · '+esc(s.profiles.find(v=>v.id===p.selected)?.name)+'</option>').join('')+
             '</select></label>';
     }
-    function mount(body,feed){
+    function mount(body,feed,resume){
         if(body.querySelector('.vpnPage'))return;
         const page=document.createElement('div');
         page.className='vpnPage';
@@ -1881,7 +1891,12 @@ function vpnView({send,live,esc,choose}){
             <input type=search id=vpnSearch placeholder="Search profile, group or policy" aria-label="Search profile, group or policy"></div>
             <div id=vpnList aria-live=polite></div></section><div id=vpnDetail></div>`;
         const detail=get('#vpnDetail'),list=get('#vpnList'),search=get('#vpnSearch'),filters=get('#vpnFilters');
-        let rows=[],protocol='',current=null,loadId=0;
+        let rows=[],protocol='',current=null;
+        if(['wireguard','openvpn'].includes(resume?.protocol))protocol=resume.protocol;
+        if(typeof resume?.query==='string')search.value=resume.query;
+        const tunnel=Number.isInteger(resume?.tunnel)?resume.tunnel:undefined;
+        mount.position=()=>({tunnel:current?.tunnel??tunnel,protocol,query:search.value,
+            expanded:!!detail.querySelector('details')?.open,listTop:list.scrollTop});
         function policyLine(p,v){
             const selectable=p.protocol==='wireguard'&&current&&p.group===current.group&&
                 (current.policies||[current]).some(rule=>rule.tunnel===v.tunnel&&rule.selected===p.id);
@@ -1922,30 +1937,53 @@ function vpnView({send,live,esc,choose}){
         search.oninput=renderList;
         get('#reloadCatalog').onclick=()=>load(current?{action:'vpn-status',tunnel:current.tunnel}:undefined);
         async function load(request){
-            const id=++loadId;
-            get('#reloadCatalog').disabled=search.disabled=true;
-            filters.replaceChildren();
-            list.innerHTML='<p role=status>Checking VPN configuration…</p>';
-            detail.replaceChildren();
-            current=null;
-            // Read after any write, so a saved change is reflected in both views.
+            // Keep the previous layout until both reads finish. An empty panel
+            // would clamp the viewport to the top while the router is replying.
+            if(page.inert)return;
+            const before=mount.position();
+            page.inert=true;
+            page.setAttribute('aria-busy','true');
+            if(!current)list.innerHTML='<p role=status>Checking VPN configuration…</p>';
             try{
-                const state=live?await send(request||{action:'vpn-status'}):draft||feed;
-                if(!state)throw Error('VPN data unavailable');
-                draw(state,request?.action==='vpn-apply');
-            }catch(e){
-                detail.innerHTML='<h2>VPN failover</h2><p class=warn role=alert>'+esc(e.message)+'</p><p>Check the VPN service and GL.iNet dashboard before retrying.</p>';
+                let state,error;
+                try{
+                    state=live?await send(request||{action:'vpn-status'}):draft||feed;
+                    if(!state)throw Error('VPN data unavailable');
+                }catch(e){
+                    error=e;
+                    // A previously viewed policy may have been removed since reload.
+                    if(resume&&request?.action==='vpn-status'){
+                        try{state=await send({action:'vpn-status'})}catch{}
+                    }
+                }
+                // Read after any write, so both panels describe the saved change.
+                let data,catalogError;
+                try{data=live?await savedVpns(send):sampleVpns(state)}
+                catch(e){catalogError=e}
+                const position=resume||before;
+                resume=null;
+                current=null;
+                try{
+                    if(!state)throw error;
+                    draw(state,request?.action==='vpn-apply');
+                    const details=detail.querySelector('details');
+                    if(details&&position.tunnel===state.tunnel)details.open=position.expanded===true;
+                }catch(e){
+                    detail.innerHTML='<h2>VPN failover</h2><p class=warn role=alert>'+esc(e.message)+'</p><p>Check the VPN service and GL.iNet dashboard before retrying.</p>';
+                }
+                if(catalogError){
+                    get('#vpnTotal').textContent='';
+                    filters.replaceChildren();
+                    search.disabled=true;
+                    list.innerHTML='<p class=warn role=alert>'+esc(catalogError.message)+'</p>';
+                }else{
+                    showRows(data);
+                    list.scrollTop=position.listTop||0;
+                }
+            }finally{
+                page.removeAttribute('aria-busy');
+                page.inert=false;
             }
-            try{
-                const data=live?await savedVpns(send):sampleVpns(current);
-                if(id!==loadId)return;
-                showRows(data);
-            }catch(e){
-                if(id!==loadId)return;
-                get('#vpnTotal').textContent='';
-                list.innerHTML='<p class=warn role=alert>'+esc(e.message)+'</p>';
-            }
-            get('#reloadCatalog').disabled=false;
         }
         function draw(s,saved=false){
             current=last=s;
@@ -2039,7 +2077,7 @@ function vpnView({send,live,esc,choose}){
             get('#testVpn').onclick=()=>preview(true);
             get('#reviewVpn').onclick=()=>preview(false);
         }
-        load();
+        return load(tunnel===undefined?undefined:{action:'vpn-status',tunnel});
     }
     let last=null;
     const summary=s=>s.members==null?'All devices':s.members.length===1?'1 device':s.members.length+' devices';
@@ -2256,6 +2294,50 @@ function orbitSettings({get,choose,probe,url,snapshotLabel,esc,limit}){
     return {draw,defaults:()=>prefs};
 }
 
+// Scope navigation to a reload of this tab. Never serialize forms or router data.
+function orbitPosition(win){
+    const key='orbit.position.'+win.location.pathname;
+    let saved=null;
+    try{
+        const raw=win.sessionStorage.getItem(key);
+        win.sessionStorage.removeItem(key);
+        if(raw&&win.performance.getEntriesByType('navigation')[0]?.type==='reload'){
+            const s=JSON.parse(raw);
+            if(Number.isInteger(s.tab)&&s.tab>=0&&s.tab<=11&&Number.isFinite(s.y)&&s.y>=0)saved=s;
+        }
+    }catch{}
+    function remember(read){
+        win.addEventListener('pagehide',()=>{
+            try{win.sessionStorage.setItem(key,JSON.stringify({...read(),y:win.scrollY}))}catch{}
+        });
+    }
+    function restore(ready,visible){
+        if(!saved)return;
+        // The VPN panels arrive after the first poll. Let any new user input win.
+        const stop=new AbortController();
+        for(const type of ['pointerdown','touchstart','wheel','keydown'])
+            win.addEventListener(type,()=>stop.abort(),{passive:true,signal:stop.signal});
+        Promise.resolve(ready).then(()=>win.requestAnimationFrame(()=>{
+            if(!stop.signal.aborted&&visible())win.scrollTo({top:saved.y,behavior:'instant'});
+            stop.abort();
+        }));
+    }
+    return {saved,remember,restore};
+}
+
+function refreshOrbitView(win,body,draw){
+    const top=win.scrollY;
+    const scroller=body.querySelector('.scroll,.impact');
+    const left=scroller?.scrollLeft,inner=scroller?.scrollTop;
+    const ready=draw();
+    if(scroller&&!scroller.isConnected){
+        const next=body.querySelector('.scroll,.impact');
+        if(next){next.scrollLeft=left;next.scrollTop=inner}
+    }
+    if(top!==win.scrollY)win.scrollTo({top,behavior:'instant'});
+    return ready;
+}
+
 function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:false}) {
     const root = host.attachShadow({mode:'open'});
     const esc = v => String(v ?? '—').replaceAll('&','&amp;').replaceAll('<','&lt;')
@@ -2265,6 +2347,13 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     const age = n => Number.isFinite(n) ? Math.floor(n/86400)+'d '+Math.floor(n/3600%24)+'h '+Math.floor(n/60%60)+'m' : '—';
     const limit = n => !Number.isFinite(+n) || n == null ? '—' : +n === 0 ? 'Off' : (+n/1000)+' Mbps';
     let lastQueues,lastDeco, current = {}, prev = null, history = new Map(), selected = '', tab = 8, refreshClients, roomFilter="";
+    const position=url?orbitPosition(window):null;
+    let resume=position?.saved;
+    if(resume){
+        tab=resume.tab;
+        if(typeof resume.iface==='string')selected=resume.iface;
+        if(tab===7&&typeof resume.room==='string')roomFilter=resume.room;
+    }
     const docs = [
         ['Interfaces','network/network'],['Routes','status/routes'],['DNS & DHCP','network/dhcp'],
         ['Wireless','network/wireless'],['Channel analysis','status/channel_analysis'],
@@ -2312,7 +2401,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     #stamp:before{display:block;width:7px;height:7px;border-radius:50%;content:'';background:#ffcd79}
     .embedded #stamp:before{background:var(--mint)}
     #board{margin:3px 0;color:#9badc6;font-size:13px}
-    #body{min-width:0}
+    #body{min-width:0;overflow-anchor:none}
     #routerNav{margin:15px 0 20px}
     [hidden]{display:none!important}
     @container(max-width:1020px){.top{flex-wrap:wrap;gap:0;padding-top:13px;margin-bottom:17px}.top nav{width:100%;order:3;gap:6px;justify-content:space-between}.top nav button{min-height:50px;font-size:13px;padding:0 3px}.brand{font-size:20px}.brand svg{width:28px}.top nav svg{width:16px}.top #stamp{font-size:11px}.top nav button{gap:5px}}
@@ -2327,6 +2416,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     .policyPicker{display:grid;gap:6px;margin:14px 0;max-width:100%;min-width:0}
     .policyPicker select,.policyPicker input{min-width:0;width:100%;color:inherit;background:#172639;border:1px solid #394e68;border-radius:9px;font:inherit;padding:11px}
     #reviewPolicy,#createPolicy{color:#052a25;background:#62ddc6}
+    .vpnPage[aria-busy=true]{opacity:.75}
     .vpnCatalog{border-bottom:1px solid #2a3b51;padding-bottom:18px;margin-bottom:18px}
     .vpnTools{margin:12px 0}.vpnTools input{margin:0;width:min(100%,310px)}
     #vpnFilters{gap:6px}#vpnFilters button{font-size:13px;padding:7px 10px}
@@ -2392,20 +2482,22 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Inventory','Devices','Network map','Deco','Settings','VPN'];
     const events=[], policies=new Map();
     const choose=(i,iface)=>{
+        const changed=i!==tab;
+        resume=null;
         tab=i;if(i===0&&iface)selected=iface;
         if(i===9)mesh.open(iface);
         if(i===7){roomFilter=iface||'';refreshClients=null}
         draw();
-        if(host.getBoundingClientRect().top<0)host.scrollIntoView({block:'start'});
+        if(changed&&host.getBoundingClientRect().top<0)host.scrollIntoView({block:'start'});
     };
     const vpn=vpnView({send,live:!!url,esc,choose});
     const settings=orbitSettings({get,choose,probe,url,snapshotLabel,esc,limit});
     if(!url)get('#leave').onclick=()=>location.reload();
     get('#settings').onclick=()=>choose(10);
     const vitals=performancePanel(root,probe,!!url);
-    const map=networkMap({root,vitals,esc,choose,history,mbps,live:!!url,storageKey:'orbit.map.'+(url?'live':snapshotLabel?'snapshot':'demo')});
-    const mesh=decoManager({root,choose,esc,label:map.label,live:!!url,send});
-    const overview=overviewUI({get,esc,mbps,age,history,choose,storageKey:'orbit.rooms.'+(url?'live':snapshotLabel?'snapshot':'demo')});
+    const map=networkMap({root,vitals,initialNode:resume?.node,esc,choose,history,mbps,live:!!url,storageKey:'orbit.map.'+(url?'live':snapshotLabel?'snapshot':'demo')});
+    const mesh=decoManager({root,choose,initial:resume,esc,label:map.label,live:!!url,send});
+    const overview=overviewUI({get,esc,initialNode:resume?.node,mbps,age,history,choose,storageKey:'orbit.rooms.'+(url?'live':snapshotLabel?'snapshot':'demo')});
     const icon=[
         'M1 12h5l4-9 4 18 4-9h5',null,null,null,null,
         'M3 12h18v8H3zM6 12 3 4m15 8 3-8M6 16h1m3 0h1',
@@ -2425,6 +2517,13 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     [8,9,7,0,11,5].forEach(i=>addTab('.top nav',i,true));
     [5,6,1,2,3,4].forEach(i=>addTab('#routerNav',i,false));
     get('input').oninput=draw;
+    if(tab===1&&typeof resume?.query==='string')get('input').value=resume.query;
+    position?.remember(()=>{
+        const view=tab===7?refreshClients?.position():tab===11?vpn.position?.():
+            tab===9?mesh.position():tab===8?map.position():tab===6?overview.position():
+            tab===1?{query:get('input').value}:tab===0?{iface:selected}:{};
+        return {tab,...view};
+    });
     const tile = (name,v,sub='') => '<div class=tile><small>'+esc(name)+'</small><strong>'+esc(v)+'</strong>'+esc(sub)+'</div>';
     const table = (columns, rows) => '<div class=scroll><table><thead><tr>'+columns.map(c=>'<th>'+c+'</th>').join('')+
         '</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+esc(c)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
@@ -2451,13 +2550,13 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
                     included:vpn.included,
                     open:(c,render)=>vpn.device(root,c,current.vpn,render),
                     refresh:render=>vpn.refresh(current.vpn,render)
-                });
+                },resume);
             }else refreshClients(feed);
             if(!get('#deviceWan').classList.contains('inspecting'))vitals.draw(get('#deviceWan'));
             return;
         }
         refreshClients=null;
-        if(tab===11)return vpn(body,current.vpn);
+        if(tab===11)return vpn(body,current.vpn,resume);
         if(tab===10)return settings.draw(body,current);
         if(tab===9){
             lastDeco=current.deco?.captured;
@@ -2543,7 +2642,14 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
         if((tab===8||tab===0) && get('.inspecting'))return;
         if(tab===6 && get('#alias') && root.activeElement===get('#alias'))return;
         if(tab===6 && get('#alias') && get('#alias').value!==get('#alias').defaultValue)return;
-        if(tab!==2 || !get('#body input') || JSON.stringify(data.sqm)!==lastQueues)draw();
+        if(tab!==2 || !get('#body input') || JSON.stringify(data.sqm)!==lastQueues){
+            const ready=refreshOrbitView(window,get('#body'),draw);
+            if(resume){
+                const target=tab;
+                resume=null;
+                position.restore(ready,()=>host.isConnected&&tab===target);
+            }
+        }
         lastQueues=JSON.stringify(data.sqm);
     };
 }

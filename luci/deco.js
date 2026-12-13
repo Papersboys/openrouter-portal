@@ -144,9 +144,10 @@ function decoControls({root,live,send,esc}){
     return {check,node,render};
 }
 
-function decoManager({root,choose,esc,label,live,send}){
+function decoManager({root,choose,esc,label,live,send,initial}){
     const controls=decoControls({root,live,send,esc});
-    let chosen,section=0,reveal=false,notice='',pending=false,review=null,failed=false;
+    let chosen=initial?.node,section=[0,1,2].includes(initial?.section)?initial.section:0;
+    let reveal=false,notice='',pending=false,review=null,failed=false;
     const names=['Nodes','Wi-Fi','Maintenance'];
     const bands={band2_4:'2.4 GHz',band5:'5 GHz',band5_1:'5 GHz',band5_2:'5 GHz · 2',band6:'6 GHz',iot:'IoT',mlo:'MLO',wired:'Ethernet',ethernet:'Ethernet'};
     const band=k=>Object.hasOwn(bands,k)?bands[k]:k;
@@ -313,5 +314,5 @@ function decoManager({root,choose,esc,label,live,send}){
         }
         controls.check();
     }
-    return {draw,check:controls.check,open(id){if(id)chosen=id;review=null;section=0;notice='';reveal=false}};
+    return {draw,position:()=>({node:chosen,section}),check:controls.check,open(id){if(id)chosen=id;review=null;section=0;notice='';reveal=false}};
 }

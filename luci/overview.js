@@ -32,9 +32,9 @@ function rememberTransitions(previous, current, log, timestamp) {
     log.length=Math.min(log.length,30);
 }
 
-function overviewUI({get,esc,mbps,age,history,choose,storageKey}) {
+function overviewUI({get,esc,initialNode,mbps,age,history,choose,storageKey}) {
     const labels = {wan:'Ethernet 1',secondwan:'Ethernet 2',wwan:'Wi-Fi repeater',tethering:'Tethering'};
-    let aliases={}, selected='', failed=false;
+    let aliases={}, selected=initialNode||'', failed=false;
     try{aliases=JSON.parse(localStorage.getItem(storageKey)||'{}')||{}}catch{failed=true}
     function dashboard(body,data,events){
         const links=uplinks(data.net);
@@ -82,5 +82,5 @@ function overviewUI({get,esc,mbps,age,history,choose,storageKey}) {
             get('[role=status]').textContent=failed?'Session only · storage unavailable':value?'Label saved in this browser':'Label cleared';
         };
     }
-    return {dashboard,mesh};
+    return {dashboard,mesh,position:()=>({node:selected})};
 }

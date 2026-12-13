@@ -146,9 +146,9 @@ function openMeshScenario(root,feed,focus,label,esc){
     dialog.showModal();
 }
 
-function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
+function networkMap({root,vitals,initialNode,esc,choose,history,mbps,storageKey,live}){
     const aliases=new Map(),disabled=new Set();
-    let selected=null,signal=false,editing=false,simulating=false,notice='';
+    let selected=initialNode,signal=false,editing=false,simulating=false,notice='';
     try{for(const [id,name] of JSON.parse(localStorage.getItem(storageKey)||'[]'))if(typeof name==='string')aliases.set(id,name)}catch{}
     const label=id=>aliases.get(id)||String(id).replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
     const colors=['#6ce1cd','#9fa7ff','#f2ba72','#79c6ff','#ee92bf','#bada79'];
@@ -370,5 +370,5 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
             }
         });
     }
-    return {draw,label};
+    return {draw,label,position:()=>({node:selected})};
 }

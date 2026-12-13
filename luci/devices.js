@@ -27,7 +27,7 @@ function nodeSpeed({down,up},compact=false){
         (compact?'':' <span>Mbps</span>')+'</span>';
 }
 
-function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null,policies=new Map(),defaults={},vpn=null){
+function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null,policies=new Map(),defaults={},vpn=null,resume=null){
     const root=host.attachShadow({mode:'open'});
     const $=selector=>root.querySelector(selector);
     const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -79,6 +79,13 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     <div class="bar legend"><span id=count aria-live=polite></span><span id=pathInfo></span></div>
     <div class=boostNote role=status aria-live=polite></div><div class="line head"></div><div id=rows></div><div class=foot id=note></div>`;
     $('#scope').value=initialRoom?'online':defaults.scope||'online';
+    if(resume){
+        const prefs=deviceDefaults(resume);
+        sort=prefs.order;
+        reverse=resume.reverse===true;
+        $('#scope').value=prefs.scope;
+        if(typeof resume.query==='string')$('input').value=resume.query;
+    }
     $('#order').value=sort;
     const boost=boostControls(root,mode,send,policies);
     const bindControls=controlDialog(root,mode,send,esc,policies,title,boost);
@@ -148,5 +155,7 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     $('input').oninput=render;$('#scope').onchange=()=>{if(['all','offline'].includes($('#scope').value))room='';render()};$('#order').onchange=()=>{sort=$('#order').value;reverse=false;render()};
     render();
     if(vpn)vpn.refresh(render);
-    return next=>{feed=next;render()};
+    const update=next=>{feed=next;render()};
+    update.position=()=>({room,scope:$('#scope').value,order:sort,reverse,query:$('input').value});
+    return update;
 }
