@@ -1,3 +1,11 @@
+function sampleDevices(){
+    const clients=[];
+    for(let i=1;i<=6;i++)for(let j=0;j<counts[i];j++){
+        clients.push({i,j,name:client(i,j),node:names[i],ip:'192.0.2.'+(clients.length+1),online:true,
+            band:['band2_4','band5','band6'][j%3],down:j%3===0?i*51+j:0,up:j%3===0?i*3+j:0});
+    }
+    return {clients,nodes:names.slice(1,7)};
+}
 function showOpenWrt(){
     const host=document.createElement('div');
     $('section').replaceChildren(host);
@@ -22,6 +30,6 @@ function showOpenWrt(){
             next[name]={stats:{rx_bytes:(stats?.rx_bytes||0)+delta(0),tx_bytes:(stats?.tx_bytes||0)+delta(1)}};
         });
         devices=next;
-        update({board:{model:'GL-MT6000',release:{description:'OpenWrt 21.02 · example readings'}},info,net,devices,leases,sqm},t*5000);
+        update({deco:sampleDevices(),board:{model:'GL-MT6000',release:{description:'OpenWrt 21.02 · example readings'}},info,net,devices,leases,sqm},t*5000);
     }
 }

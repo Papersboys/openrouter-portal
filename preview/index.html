@@ -54,7 +54,6 @@ function trace(i,j){
 if(i===7){pick(i);return}
 sel=i;uplink=-1;endpoint=j>=0?client(i,j):'';change(0);$('section').scrollIntoView({block:'nearest'})}
 function client(i,j){return ['Laptop','Phone','Watch','Speaker','TV','Tablet'][j%6]+' '+i+'-'+(j+1)}
-function devices(){let items=names.map((n,i)=>[n,model(i),i]);for(let i=1;i<=6;i++)for(let j=0;j<counts[i];j++)items.push([client(i,j),names[i],i,j]);$('#results').innerHTML=items.filter(([n,m,i,j])=>(!room||(i===room&&j!==undefined))&&(n+' '+m).toLowerCase().includes(filter.toLowerCase())).map(([n,m,i,j])=>'<button class=item onclick="trace('+i+','+(j??-1)+')"><b>'+esc(n)+'</b><small>'+esc(m)+' →</small></button>').join('')||'<p>No matches</p>'}
 function browse(){room=sel;page=1;filter=names[sel];render();$('section').scrollIntoView({block:'nearest'})}
 function state(i,t){return i===0&&((t>=20&&t<24)||(t===59&&out))?'bad':i===3&&t>=11&&t<=14?'weak':''}
 function beats(i,cursor=false){return '<div class=pulse aria-hidden=true>'+Array.from({length:60},(_,t)=>'<i class="'+state(i,t)+(cursor&&t===minute?' cursor':'')+'"></i>').join('')+'</div>'}
@@ -67,8 +66,98 @@ $('#tracks').innerHTML=[0,1,3].map(i=>'<button class=track onclick="seek(event)"
 $('aside').innerHTML='<div class="eyebrow a">Sample · '+(t===59?'Now':(59-t)+' min ago')+'</div><h2>'+(failed?'Internet failover':weak?'Local Wi-Fi issue':'Network healthy')+'</h2><p>'+(failed?'Ethernet 1 is down. The gateway has switched to Ethernet 2. Mesh links are healthy.':weak?'Both Ethernet links are healthy. Only the wireless link to '+esc(names[5])+' is weak.':'All monitored links are responding. Ethernet 1 is carrying traffic.')+'</p><hr>'+pair('Active route',wan[+!!failed])+pair('Ethernet 1 loss',failed?'100%':'0%')+pair(esc(names[5])+' signal',weak?'−81 dBm':'−55 dBm')+pair('Clients on weak link',weak?counts[5]:0)+'<hr><p>Drag the time slider or select a colored interval to compare all three links at the same minute.</p><button class=wide onclick="trace('+(weak?5:0)+',-1)">View present topology →</button>'
 }
 function seek(e){if(!e.detail)return $('.timeline input').focus();let r=e.currentTarget.getBoundingClientRect();replay(Math.min(59,Math.max(0,Math.floor((e.clientX-r.left)*60/r.width))))}
-function link(i){if(page>=2)change(0);uplink=i;details();if(innerWidth<=960)$('aside').scrollIntoView({block:'nearest'})}
+function link(i){if(page!==0)change(0);uplink=i;details();if(innerWidth<=960)$('aside').scrollIntoView({block:'nearest'})}
 // begin generated panel
+// This table is shared by the static export, the simulator and the LuCI view.
+function clientTable(host, feed, mode='snapshot',onTrace=null){
+    const root=host.attachShadow({mode:'open'});
+    const $=selector=>root.querySelector(selector);
+    const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+    const title=s=>s?String(s).replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase()):'Unconfirmed';
+    const band=s=>({band2_4:'2.4 GHz',band5:'5 GHz',band6:'6 GHz','band5+band6':'5 + 6 GHz',wired:'Wired'}[s]||s||'—');
+    let room='',sort='total',reverse=false,previous='';
+    root.innerHTML=`<style>
+    :host{display:block;font:14px/1.45 system-ui,sans-serif;color:#edf3ff;--muted:#a1b1c8;--mint:#52e5cf;--violet:#abb1ff}
+    *{box-sizing:border-box}.bar,.links,.filters{display:flex;align-items:center;flex-wrap:wrap;gap:9px}.bar{justify-content:space-between}
+    .muted,small{color:var(--muted)}small{font-size:12px}h2{margin:0;font-size:23px;letter-spacing:-.7px}
+    .links{margin:18px 0}.links button{flex:1;text-align:left;min-width:108px;white-space:nowrap}
+    .links b{display:block;font-size:21px;margin-top:5px}.links i{display:block;width:100%;height:3px;background:#2a374b;margin-top:8px}
+    .links em{display:block;height:100%;background:var(--mint)}
+    button,select,input{font:inherit;border-radius:10px;padding:10px 12px;border:1px solid #2c3a51;color:inherit;background:#172235;max-width:100%}
+    select,button{cursor:pointer}button:hover,button[aria-pressed=true]{background:#123239;color:var(--mint);border-color:#33817d}
+    input{flex:1;min-width:180px;background:#0c1421}input::placeholder{color:var(--muted)}
+    .legend{margin:14px 0;color:var(--muted);font-size:12px}.line{display:grid;grid-template-columns:minmax(160px,1.5fr) minmax(115px,1fr) minmax(90px,.8fr) repeat(2,minmax(90px,.9fr));align-items:center;gap:12px;border-bottom:1px solid #223146;padding:13px 9px}
+    .head{position:sticky;top:0;background:#121e30;z-index:1;padding:8px 9px}.head button{border:0;text-align:left;background:none;padding:4px 0;font-size:13px;color:var(--muted)}
+    .head button:hover,.head button.active{color:var(--mint)}.line:not(.head):hover{background:#162339}
+    .line b{overflow-wrap:anywhere;display:block}.line small{display:block;margin-top:3px}.node{display:flex;gap:8px;align-items:center;overflow-wrap:anywhere}
+    .node:before{content:'';display:block;border-radius:3px;width:8px;height:13px;background:var(--tone);flex:none}
+    .rate{font-variant-numeric:tabular-nums;color:var(--mint);font-weight:600}.tx{color:var(--violet)}.rate i{display:block;margin-top:5px;height:3px;background:currentColor;border-radius:2px}
+    .pill{font-size:12px;background:#213045;padding:4px 8px;border-radius:8px;justify-self:start}
+    .foot{color:#95a4bc;margin-top:16px;font-size:12px}.warn{color:#ffd489}
+    @media(max-width:760px){.head{display:none}.line{grid-template-columns:1fr 1fr;gap:10px;padding:15px 4px}
+    .id{grid-column:1/-1}.line .rate:before{content:'↓ Download ';display:block;font-size:12px}.line .tx:before{content:'↑ Upload '}
+    .links{display:grid;grid-template-columns:repeat(2,1fr)}.links button{min-width:0;font-size:13px;padding:8px}.filters input{flex-basis:100%}select{flex:1;min-width:110px}}
+    </style><div class=bar><h2>Devices</h2><small id=time></small></div>
+    <div id=nodes class=links></div>
+    <div class=filters><input type=search placeholder="Search device, room, IP or MAC" aria-label="Search devices">
+    <select id=scope aria-label="Device status"><option value=online>Online</option><option value=active>Moving data</option><option value=offline>Offline</option><option value=all>All devices</option></select>
+    <select id=order aria-label="Order devices"><option value=total>Most traffic</option><option value=down>Download</option><option value=up>Upload</option><option value=name>Device name</option><option value=node>Mesh node</option><option value=band>Connection</option></select></div>
+    <div class="bar legend"><span id=count aria-live=polite></span><span>KB/s · Measured traffic at capture</span></div>
+    <div class="line head"></div><div id=rows></div><div class=foot id=note></div>`;
+    const keys=['name','node','band','down','up'];
+    const headings=['Device','Mesh node','Connection','↓ Download','↑ Upload'];
+    keys.forEach((k,i)=>{
+        const b=document.createElement('button');b.type='button';b.textContent=headings[i];
+        b.onclick=()=>{reverse=k===sort?!reverse:false;sort=k;$('#order').value=k;render()};
+        $('.head').append(b);
+    });
+    const colors=['#6ce1cd','#9fa7ff','#f2ba72','#79c6ff','#ee92bf','#bada79'];
+    const value=(r,k)=>k==='total'?(r.down??0)+(r.up??0):r[k];
+    function render(){
+        const clients=feed?.clients||[], online=clients.filter(c=>c.online), nodes=feed?.nodes||[];
+        const stamp=feed?.captured?new Date(feed.captured*1000).toLocaleString():'';
+        const stale=mode==='live'&&Date.now()/1000-feed?.captured>180;
+        $('#time').textContent=mode==='sample'?'Simulated devices':stamp?(stale?'Last known · ':'Snapshot · ')+stamp:'DHCP only';
+        $('#time').className=stale?'warn':'';
+        const options=['',...new Set(nodes)];
+        if(!options.includes(room)||feed?.leases)room='';
+        const counts=options.map(n=>online.filter(c=>!n||c.node===n).length);
+        const nodeKey=JSON.stringify([options,counts,room]);
+        if(previous!==nodeKey){
+            $('#nodes').innerHTML=feed?.leases?'':options.map((n,i)=>'<button type=button aria-pressed="'+(n===room)+'">'+(i?esc(title(n)):'All nodes')+'<b>'+counts[i]+'</b><i><em style="width:'+100*counts[i]/Math.max(1,online.length)+'%;background:'+(i?colors[(i-1)%6]:'#52e5cf')+'"></em></i></button>').join('');
+            $('#nodes').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{room=options[i];$('#scope').value='online';render()});
+            previous=nodeKey;
+        }
+        const q=$('input').value.toLowerCase().trim(),scope=$('#scope').value;
+        $('#scope').hidden=!!feed?.leases;
+        const rows=clients.filter(c=>(!room||c.node===room)&&(feed?.leases||scope==='all'||(scope==='offline'?!c.online:scope==='active'?c.online&&value(c,'total')>0:c.online))&&
+            [c.name,c.ip,c.mac,c.node,title(c.node),band(c.band)].join(' ').toLowerCase().includes(q));
+        rows.sort((a,b)=>{
+            const av=value(a,sort),bv=value(b,sort);
+            if(av==null||bv==null)return Number(av==null)-Number(bv==null);
+            return (reverse?-1:1)*(typeof av==='number'?bv-av:String(av).localeCompare(String(bv)))||a.name.localeCompare(b.name);
+        });
+        $('.head').querySelectorAll('button').forEach((b,i)=>{
+            const chosen=sort===keys[i];
+            b.className=chosen?'active':'';
+            b.textContent=headings[i]+(chosen?((i<3)!==reverse?' ↑':' ↓'):'');
+        });
+        $('#count').textContent=feed?.leases?rows.length+' leases · Connection status unavailable':rows.length+' shown · '+online.length+' online · '+(clients.length-online.length)+' offline';
+        const peak=Math.max(1,...rows.flatMap(c=>[c.down,c.up]).filter(Number.isFinite));
+        function speed(n,up){
+            if(!Number.isFinite(n))return '<span class=muted>—</span>';
+            return '<span class="rate '+(up?'tx':'')+'">'+n.toLocaleString()+' <small style="display:inline">KB/s</small><i style="width:'+(n?Math.max(2,n*100/peak):0)+'%"></i></span>';
+        }
+        $('#rows').innerHTML=rows.map((c,i)=>'<div class=line><div class=id>'+(onTrace?'<button type=button data-trace="'+i+'">'+esc(c.name)+' ↗</button>':'<b>'+esc(c.name)+'</b>')+'<small>'+esc([c.ip,c.mac].filter(Boolean).join(' · '))+'</small></div>'+
+            (c.node?'<span class=node style="--tone:'+colors[nodes.indexOf(c.node)%6]+'">'+esc(title(c.node))+'</span>':'<span class=muted>'+(!feed?.leases&&!c.online?'Offline':c.conflict?'Multiple reports':'Unconfirmed')+'</span>')+
+            '<span class=pill>'+esc(band(c.band))+'</span>'+speed(c.down,false)+speed(c.up,true)+'</div>').join('')||'<p>No matching devices.</p>';
+        root.querySelectorAll('[data-trace]').forEach(b=>b.onclick=()=>onTrace(rows[b.dataset.trace]));
+        $('#note').textContent=feed?.leases?'Only DHCP leases are available. Connect the Deco collector for mesh nodes and per-device rates.':'Node and traffic readings are collected sequentially. A dash means no reading. Zero means no traffic reported at that moment.';
+    }
+    $('input').oninput=render;$('#scope').onchange=()=>{if(['all','offline'].includes($('#scope').value))room='';render()};$('#order').onchange=()=>{sort=$('#order').value;reverse=false;render()};
+    render();
+    return next=>{feed=next;render()};
+}
 // Only use the configured WAN names or interfaces advertising a default route.
 function uplinks(net) {
     const priority = ['wan','secondwan','wwan','tethering'];
@@ -170,7 +259,7 @@ function orbitPanel(host, url, snapshotLabel='') {
     const mbps = v => v == null ? '—' : v.toFixed(2);
     const age = n => Number.isFinite(n) ? Math.floor(n/86400)+'d '+Math.floor(n/3600%24)+'h '+Math.floor(n/60%60)+'m' : '—';
     const limit = n => !Number.isFinite(+n) || n == null ? '—' : +n === 0 ? 'Off' : (+n/1000)+' Mbps';
-    let lastQueues, current = {}, prev = null, history = new Map(), selected = '', tab = 5;
+    let lastQueues, current = {}, prev = null, history = new Map(), selected = '', tab = 7, refreshClients;
     const docs = [
         ['Interfaces','network/network'],['Routes','status/routes'],['DNS & DHCP','network/dhcp'],
         ['Wireless','network/wireless'],['Channel analysis','status/channel_analysis'],
@@ -204,11 +293,11 @@ function orbitPanel(host, url, snapshotLabel='') {
     </style><article><div class=row><h2>Orbit / OpenWrt</h2><small id=stamp></small></div>
     <p id=board></p><nav></nav><input hidden placeholder="Search leases by host, IP or MAC" aria-label="Search leases">
     <div id=body></div><div id=tools></div></article>`;
-    const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Mesh'];
+    const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Mesh','Devices'];
     const events=[];
     const choose=(i,iface)=>{tab=i;if(iface)selected=iface;draw()};
     const overview=overviewUI({get,esc,mbps,age,history,choose,storageKey:'orbit.rooms.'+(url?'live':snapshotLabel?'snapshot':'demo')});
-    [5,6,0,1,2,3,4].forEach(i=>{
+    [7,5,6,0,1,2,3,4].forEach(i=>{
         const label=labels[i];
         const b = document.createElement('button');
         b.type='button'; b.textContent=label;
@@ -226,6 +315,18 @@ function orbitPanel(host, url, snapshotLabel='') {
         root.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',Number(b.dataset.tab)===tab));
         get('input').hidden=tab!==1;
         get('#tools').hidden=tab!==4;
+        if(tab===7){
+            const feed=current.deco||{leases:true,clients:(leases?.dhcp_leases||[]).map(l=>({
+                name:l.hostname||'Unnamed device',ip:l.ipaddr,mac:l.macaddr
+            }))};
+            if(!refreshClients){
+                const box=document.createElement('div');
+                body.replaceChildren(box);
+                refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample');
+            }else refreshClients(feed);
+            return;
+        }
+        refreshClients=null;
         if(tab===4){body.textContent='';return}
         const missing = what => '<p class=warn>'+what+' unavailable. Check LuCI access and installed packages.</p>';
         if(tab===5)return overview.dashboard(body,current,events);
@@ -300,6 +401,14 @@ function orbitPanel(host, url, snapshotLabel='') {
         lastQueues=JSON.stringify(data.sqm);
     };
 }
+function sampleDevices(){
+    const clients=[];
+    for(let i=1;i<=6;i++)for(let j=0;j<counts[i];j++){
+        clients.push({i,j,name:client(i,j),node:names[i],ip:'192.0.2.'+(clients.length+1),online:true,
+            band:['band2_4','band5','band6'][j%3],down:j%3===0?i*51+j:0,up:j%3===0?i*3+j:0});
+    }
+    return {clients,nodes:names.slice(1,7)};
+}
 function showOpenWrt(){
     const host=document.createElement('div');
     $('section').replaceChildren(host);
@@ -324,7 +433,7 @@ function showOpenWrt(){
             next[name]={stats:{rx_bytes:(stats?.rx_bytes||0)+delta(0),tx_bytes:(stats?.tx_bytes||0)+delta(1)}};
         });
         devices=next;
-        update({board:{model:'GL-MT6000',release:{description:'OpenWrt 21.02 · example readings'}},info,net,devices,leases,sqm},t*5000);
+        update({deco:sampleDevices(),board:{model:'GL-MT6000',release:{description:'OpenWrt 21.02 · example readings'}},info,net,devices,leases,sqm},t*5000);
     }
 }
 // end generated panel
@@ -332,9 +441,17 @@ function render(){
 $('nav').innerHTML=tabs.map((n,i)=>'<button class="'+(i===page?'active':'')+'" onclick="change('+i+')">'+n+'</button>').join('');$('h1').textContent=tabs[page];$('#layer').hidden=page!==0;$('#fail').textContent=out?'Restore Ethernet 1':'Simulate failover'
 $('.grid').classList.toggle('openwrt',page===3)
 $('#fail').hidden=page===3;
+if(page===1){
+    $('.grid').classList.add('openwrt');
+    const host=document.createElement('div');host.style.padding='16px';
+    $('section').replaceChildren(host);
+    clientTable(host,sampleDevices(),'sample',c=>trace(c.i,c.j));
+    if(room){host.shadowRoot.querySelectorAll('#nodes button')[room]?.click()}
+    return;
+}
 if(page===3){showOpenWrt();return}
-$('section').innerHTML=page===0?map():page===1?'<div class=list><input id=q placeholder="Search sample devices or rooms" aria-label="Search devices"><p>Select a sample client to trace its path to the internet.</p><div id=results></div></div>':activity()
-if(!page)scaleMap(0);if(page===1){$('#q').value=filter;$('#q').oninput=e=>{room=0;filter=e.target.value;devices()};devices()}
+$('section').innerHTML=page===0?map():activity()
+if(!page)scaleMap(0);
 if(page===2)replay(minute);else details();$('.cards').innerHTML=wan.map((n,i)=>'<button class="card" onclick="link('+i+')"><div class="row spread"><div><b>'+n+'</b><p class="'+(i===+out?'a':'')+'">'+(i===+out?'● Active':out&&!i?'Offline':'Standby')+'</p></div>'+graph(i+1,100,true)+'</div>'+beats(i)+'<div class="row spread"><small>59m ago</small><small>Now</small></div></button>').join('')}
 $('#layer').onchange=render;$('#fail').onclick=()=>{out=!out;minute=59;endpoint="";uplink=-1;sel=0;render()};render()
 </script></html>

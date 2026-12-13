@@ -50,11 +50,11 @@ These projects informed the interaction design. None needs to run on the router.
 
 ## OpenWrt panel and experimental LuCI package
 
-Run `python3 luci/build.py` followed by `node tests/check.mjs` from the repository root. The builder syncs the OpenWrt tab in preview/index.html and creates work/luci-app-orbit_0.2.0-1_all.ipk. The standalone preview uses examples. The package contains only the Orbit status panel, menu and read ACL. It excludes the simulator and all private inventory. No credentials are needed to build it.
+Run `python3 luci/build.py` followed by `node tests/check.mjs` from the repository root. The builder syncs the OpenWrt tab in preview/index.html and creates work/luci-app-orbit_0.3.0-1_all.ipk. The standalone preview uses examples. The package contains the Orbit status panel, menu, read ACL and optional Deco collector source. It excludes the simulator and all private inventory. No credentials are needed to build it.
 
 The target is LuCI on OpenWrt 21.02 with luci-base, rpcd-mod-luci and a modern browser. Status → Orbit polls system, netifd, device counters, IPv4 leases and optional SQM configuration every five seconds while open. History stays in browser memory for up to 61 samples per interface. Counter resets, missing data and long gaps are shown as gaps. The calculator makes no changes. Tools opens existing LuCI pages, which may require additional privileges. No SSH service, cloud account or background monitor is added.
 
-Device installation remains unverified on GL.iNet firmware. Check installed dependencies, package policy and menu compatibility before deployment. The package has no post-install hooks. LuCI menu caches and rpcd ACLs may need a reload before the entry appears. Removing luci-app-orbit removes its three files. Do not force dependencies or replace vendor firmware.
+Device installation remains unverified on GL.iNet firmware. Check installed dependencies, package policy and menu compatibility before deployment. The package has no post-install hooks. LuCI menu caches and rpcd ACLs may need a reload before the entry appears. Removing luci-app-orbit removes its four packaged files. Do not force dependencies or replace vendor firmware.
 
 Source references for the 21.02 branch
 - [LuCI network API](https://github.com/openwrt/luci/blob/openwrt-21.02/modules/luci-base/htdocs/luci-static/resources/network.js)
@@ -69,3 +69,17 @@ Overview shows per-interface RX/TX rates and records up to 30 observed link tran
 Mesh groups DHCP hostnames beginning with Deco or eero. Select a candidate and save a room label in browser storage. Labels use MAC addresses where available. Clearing a label removes the saved entry. This does not rename a node on the controller. No topology, association or reachability claims are derived from leases.
 
 The six read operations were exercised against the Flint 2 through its authenticated LuCI endpoint. The firmware returned an empty SQM list during validation. Package tests exercise the view adapter with mocked calls. Package installation, real browser polling on the router and controller writes have not been tested.
+
+## Devices · 0.3
+
+Devices opens first. Choose a node, search the inventory or sort by traffic. Download and upload are the Deco controller's reported KB/s, not radio negotiation rates. The collector matches online clients by MAC against each node's online list. A device seen at multiple nodes or none gets no assignment. Offline devices have no current rate or room. Requests are sequential, so a roaming client can move during a sweep. The timestamp refers to the aggregate sample. Results older than three minutes show as last known.
+
+The additional read permission covers only /tmp/orbit-clients.json. Without a collector, the installed panel falls back to DHCP names and addresses. The root-only temporary JSON contains private device data. No names, passwords or private captures belong in Git.
+
+The optional collector requires Python 3.11+ with [tplink-deco-api 1.2.2](https://github.com/roquerodrigo/tplink-deco-api) and cryptography. Check availability on your firmware first. The IPK includes the Python source but does not install dependencies or start services. Supply a verified PEM certificate for the main Deco. The script requests its owner password interactively. Run it on the router using the following command, substituting the controller's verified LAN address and certificate path.
+
+```
+python3 /usr/share/orbit/deco.py MAIN_DECO_IP --certificate /path/to/verified-deco.pem --repeat
+```
+
+Each successful sweep atomically replaces the snapshot. The collector waits 60 seconds before starting another. Stop with Ctrl+C. Remove the snapshot separately when decommissioning. The collector and pinned certificate path have not been tested on the Flint itself. Local tests use python3 -m unittest discover -s tests and node tests/check.mjs after building.

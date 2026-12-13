@@ -13,7 +13,7 @@ function orbitPanel(host, url, snapshotLabel='') {
     const mbps = v => v == null ? '—' : v.toFixed(2);
     const age = n => Number.isFinite(n) ? Math.floor(n/86400)+'d '+Math.floor(n/3600%24)+'h '+Math.floor(n/60%60)+'m' : '—';
     const limit = n => !Number.isFinite(+n) || n == null ? '—' : +n === 0 ? 'Off' : (+n/1000)+' Mbps';
-    let lastQueues, current = {}, prev = null, history = new Map(), selected = '', tab = 5;
+    let lastQueues, current = {}, prev = null, history = new Map(), selected = '', tab = 7, refreshClients;
     const docs = [
         ['Interfaces','network/network'],['Routes','status/routes'],['DNS & DHCP','network/dhcp'],
         ['Wireless','network/wireless'],['Channel analysis','status/channel_analysis'],
@@ -47,11 +47,11 @@ function orbitPanel(host, url, snapshotLabel='') {
     </style><article><div class=row><h2>Orbit / OpenWrt</h2><small id=stamp></small></div>
     <p id=board></p><nav></nav><input hidden placeholder="Search leases by host, IP or MAC" aria-label="Search leases">
     <div id=body></div><div id=tools></div></article>`;
-    const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Mesh'];
+    const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Mesh','Devices'];
     const events=[];
     const choose=(i,iface)=>{tab=i;if(iface)selected=iface;draw()};
     const overview=overviewUI({get,esc,mbps,age,history,choose,storageKey:'orbit.rooms.'+(url?'live':snapshotLabel?'snapshot':'demo')});
-    [5,6,0,1,2,3,4].forEach(i=>{
+    [7,5,6,0,1,2,3,4].forEach(i=>{
         const label=labels[i];
         const b = document.createElement('button');
         b.type='button'; b.textContent=label;
@@ -69,6 +69,18 @@ function orbitPanel(host, url, snapshotLabel='') {
         root.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',Number(b.dataset.tab)===tab));
         get('input').hidden=tab!==1;
         get('#tools').hidden=tab!==4;
+        if(tab===7){
+            const feed=current.deco||{leases:true,clients:(leases?.dhcp_leases||[]).map(l=>({
+                name:l.hostname||'Unnamed device',ip:l.ipaddr,mac:l.macaddr
+            }))};
+            if(!refreshClients){
+                const box=document.createElement('div');
+                body.replaceChildren(box);
+                refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample');
+            }else refreshClients(feed);
+            return;
+        }
+        refreshClients=null;
         if(tab===4){body.textContent='';return}
         const missing = what => '<p class=warn>'+what+' unavailable. Check LuCI access and installed packages.</p>';
         if(tab===5)return overview.dashboard(body,current,events);
