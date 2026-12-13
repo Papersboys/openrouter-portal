@@ -1,0 +1,27 @@
+function showOpenWrt(){
+    const host=document.createElement('div');
+    $('section').replaceChildren(host);
+    const update=orbitPanel(host,null);
+    const net={interface:['wan','secondwan','wwan','lan'].map((name,i)=>({
+        interface:name,up:!(i===0&&out),l3_device:['eth1','lan1','wlan0','br-lan'][i],
+        proto:i===3?'static':'dhcp',uptime:i===0&&out?0:8000+i*1200,
+        'ipv4-address':[{address:'192.0.2.'+(i+10)}],
+        route:i===3?[]:[{target:'0.0.0.0',mask:0,nexthop:'192.0.2.1'}],
+        'dns-server':['192.0.2.2']
+    }))};
+    const leases={dhcp_leases:names.slice(1).map((hostname,i)=>({hostname:i===6?'Eero Home':i<3?'deco-BE11000':'deco-X60',ipaddr:'192.0.2.'+(20+i),macaddr:'02:00:00:00:00:0'+i,expires:900+i*1000}))};
+    const sqm={values:{sample:{'.type':'queue',interface:'eth1',enabled:'1',qdisc:'cake',download:'450000',upload:'36000',overhead:18}}};
+    const info={memory:{free:159383552,total:1073741824,available:346030080},load:[16384,8192,4096],uptime:900700};
+    let devices={};
+    const samples=net.interface.map((_,i)=>[series(i+1,150),series(i+3,36)]);
+    for(let t=0;t<=60;t++){
+        const next={};
+        net.interface.forEach((item,i)=>{
+            const name=item.l3_device,stats=devices[name]?.stats;
+            const delta=j=>t&&item.up?samples[i][j][t-1]*625000:0;
+            next[name]={stats:{rx_bytes:(stats?.rx_bytes||0)+delta(0),tx_bytes:(stats?.tx_bytes||0)+delta(1)}};
+        });
+        devices=next;
+        update({board:{model:'GL-MT6000',release:{description:'OpenWrt 21.02 · example readings'}},info,net,devices,leases,sqm},t*5000);
+    }
+}

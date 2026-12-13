@@ -1,0 +1,145 @@
+// Used by both the offline demo and the authenticated LuCI view.
+function rate(now, before, seconds) {
+    if (!Number.isFinite(now) || !Number.isFinite(before) || now < before ||
+        seconds <= 0 || seconds > 20) return null;
+    return (now - before) * 8 / seconds / 1e6;
+}
+
+function orbitPanel(host, url, snapshotLabel='') {
+    const root = host.attachShadow({mode:'open'});
+    const esc = v => String(v ?? '—').replaceAll('&','&amp;').replaceAll('<','&lt;')
+        .replaceAll('>','&gt;').replaceAll('"','&quot;');
+    const get = s => root.querySelector(s);
+    const mbps = v => v == null ? '—' : v.toFixed(2);
+    const age = n => Number.isFinite(n) ? Math.floor(n/86400)+'d '+Math.floor(n/3600%24)+'h '+Math.floor(n/60%60)+'m' : '—';
+    const limit = n => !Number.isFinite(+n) || n == null ? '—' : +n === 0 ? 'Off' : (+n/1000)+' Mbps';
+    let lastQueues, current = {}, prev = null, history = new Map(), selected = '', tab = 5;
+    const docs = [
+        ['Interfaces','network/network'],['Routes','status/routes'],['DNS & DHCP','network/dhcp'],
+        ['Wireless','network/wireless'],['Channel analysis','status/channel_analysis'],
+        ['Connections','status/realtime/connections'],['Diagnostics','network/diagnostics'],
+        ['System log','status/syslog'],['Kernel log','status/dmesg'],['Processes','status/processes']
+    ];
+    root.innerHTML = `<style>
+    :host{display:block;color:#f0f5ff;font:14px/1.5 system-ui,sans-serif;text-align:left}
+    *{box-sizing:border-box}article{background:#0e1724;padding:20px;border-radius:18px;border:1px solid #28374c}
+    .row,nav{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.row{justify-content:space-between}
+    small,p{color:#a5b6cc}p{margin:8px 0}h2{font-size:20px;margin:0}h3{margin:14px 0 8px}
+    nav{margin:16px 0}button,a,input{padding:9px 13px;border:1px solid #304058;border-radius:9px;background:#162338;color:inherit;font:inherit;text-decoration:none}
+    button,a{cursor:pointer}a:hover,button:hover,[aria-pressed=true]{color:#59edd2;background:#123037;border-color:#33837e}
+    input{width:100%;margin-bottom:12px}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+    .tile{border-radius:12px;background:#172337;padding:14px;overflow-wrap:anywhere}
+    strong{display:block;font-size:21px}.good{color:#55e7cf}.warn{color:#ffd38d}.up{color:#acacff}
+    .scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}
+    td,th{padding:10px 14px 10px 0;border-bottom:1px solid #27334a;text-align:left}th{color:#acbdd5;font-weight:500}
+    svg{width:100%;height:126px;display:block;background:repeating-linear-gradient(#253246 0 1px,transparent 1px 31px)}
+    .links{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}summary{cursor:pointer;color:#80eeda}
+    @media(max-width:540px){article{padding:12px}.tiles{grid-template-columns:1fr 1fr}button{padding:7px 9px}strong{font-size:17px}}
+    .linksGrid,.mesh{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+    .linksGrid button,.summary button{text-align:left;padding:16px;overflow:hidden}
+    .linksGrid svg{height:68px;margin:8px 0}.rates{margin-top:14px;font-size:17px;font-weight:600}
+    .summary{margin:20px 0}.summary strong{margin-top:5px}.event{border-top:1px solid #2a3b51;padding:9px}
+    .mesh button{display:grid;grid-template-columns:46px 1fr;text-align:left;overflow-wrap:anywhere;align-items:center}
+    .pod{grid-row:span 2;width:32px;height:40px;background:linear-gradient(90deg,#97a7bd,#fff,#bbcbe0);border-radius:50% / 15%;box-shadow:0 5px 14px #050912}
+    .pod:before{content:'';display:block;background:#344562;border:3px solid #dce7f6;border-radius:50%;height:6px}
+    .nodeDetails{padding:0 16px 16px;margin-top:16px;border-radius:14px;border:1px solid #304058}
+    #alias{margin-top:6px}.mesh{margin-top:16px}
+    </style><article><div class=row><h2>Orbit / OpenWrt</h2><small id=stamp></small></div>
+    <p id=board></p><nav></nav><input hidden placeholder="Search leases by host, IP or MAC" aria-label="Search leases">
+    <div id=body></div><div id=tools></div></article>`;
+    const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Mesh'];
+    const events=[];
+    const choose=(i,iface)=>{tab=i;if(iface)selected=iface;draw()};
+    const overview=overviewUI({get,esc,mbps,age,history,choose,storageKey:'orbit.rooms.'+(url?'live':snapshotLabel?'snapshot':'demo')});
+    [5,6,0,1,2,3,4].forEach(i=>{
+        const label=labels[i];
+        const b = document.createElement('button');
+        b.type='button'; b.textContent=label;
+        b.dataset.tab=i; b.onclick=()=>choose(i);
+        get('nav').append(b);
+    });
+    get('input').oninput=draw;
+    const tile = (name,v,sub='') => '<div class=tile><small>'+esc(name)+'</small><strong>'+esc(v)+'</strong>'+esc(sub)+'</div>';
+    const table = (columns, rows) => '<div class=scroll><table><thead><tr>'+columns.map(c=>'<th>'+c+'</th>').join('')+
+        '</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+esc(c)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+    const link = ([title,path])=>url?'<a href="'+esc(url(path))+'">'+title+' ↗</a>':'<span class=tile>'+title+'</span>';
+    function draw(){
+        const {board,info,net,leases,sqm} = current;
+        const body=get('#body');
+        root.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',Number(b.dataset.tab)===tab));
+        get('input').hidden=tab!==1;
+        get('#tools').hidden=tab!==4;
+        if(tab===4){body.textContent='';return}
+        const missing = what => '<p class=warn>'+what+' unavailable. Check LuCI access and installed packages.</p>';
+        if(tab===5)return overview.dashboard(body,current,events);
+        if(tab===6)return overview.mesh(body,current);
+        if(tab===0){
+            const list=net?.interface || [];
+            if(!list.length){body.innerHTML=missing('Interface data');return}
+            const item=list.find(x=>x.interface===selected)||list.find(x=>x.interface==='wan')||list[0];
+            selected=item.interface;
+            const data=history.get(selected)||[], last=data.at(-1)||[];
+            const peak=Math.max(1,...data.flat().filter(Number.isFinite));
+            const dx=600/Math.max(1,data.length-1);
+            const line=(idx,color)=>data.map((r,i)=>i&&r[idx]!=null&&data[i-1][idx]!=null?
+                '<line stroke="'+color+'" stroke-width="2" vector-effect="non-scaling-stroke" x1="'+(dx*(i-1))+'" x2="'+(dx*i)+'" y1="'+(122-118*data[i-1][idx]/peak)+'" y2="'+(122-118*r[idx]/peak)+'"/>':'').join('');
+            body.innerHTML='<div class=links>'+list.map((x,i)=>'<button type=button data-id="'+i+'" aria-pressed="'+(x===item)+'">'+esc(x.interface)+' · '+(x.up?'Up':'Down')+'</button>').join('')+'</div>'+
+                '<div class=tiles>'+tile('Receive ↓',mbps(last[0]),'Mbps')+tile('Transmit ↑',mbps(last[1]),'Mbps')+
+                tile('Interface uptime',age(item.uptime),item.l3_device||item.device)+'</div>'+
+                '<p class=row><span><span class=good>Receive</span> / <span class=up>Transmit</span></span><small>Scale '+peak.toFixed(1)+' Mbps</small></p>'+
+                '<svg viewBox="0 0 600 126" preserveAspectRatio="none" role="img" aria-label="Recent interface traffic">'+line(0,'#55e7cf')+line(1,'#acacff')+'</svg>'+
+                '<p>Last '+data.length+' samples · '+(last[0]==null?'Waiting for counters. ':'')+'Link state alone cannot confirm internet access.</p>'+
+                table(['Protocol','IPv4','Gateway','DNS'],[[item.proto,item['ipv4-address']?.map(a=>a.address).join(', '),item.route?.find(r=>r.target==='0.0.0.0'&&+r.mask===0)?.nexthop,item['dns-server']?.join(', ')]]);
+            body.querySelectorAll('button').forEach(b=>b.onclick=()=>{selected=list[b.dataset.id].interface;draw()});
+        } else if(tab===1){
+            if(!Array.isArray(leases?.dhcp_leases)){body.innerHTML=missing('DHCP leases');return}
+            const q=get('input').value.trim().toLowerCase();
+            const rows=leases.dhcp_leases.filter(l=>[l.hostname,l.ipaddr,l.macaddr].join(' ').toLowerCase().includes(q));
+            body.innerHTML='<p>'+rows.length+' IPv4 leases · A lease does not prove a device is online or identify its mesh node.</p>'+
+                table(['Host','Address','MAC','Remaining'],rows.map(l=>[l.hostname||'Unknown',l.ipaddr,l.macaddr,l.expires===false?'Unlimited':age(Math.max(0,l.expires))]));
+        } else if(tab===2){
+            const previous=[...body.querySelectorAll('input')].map(x=>x.value);
+            const rows=Object.values(sqm?.values||{}).filter(x=>x['.type']==='queue');
+            body.innerHTML=(rows.length?table(['Device','Configured','Queue','Download','Upload','Overhead'],rows.map(x=>[x.interface,x.enabled==='1'?'Enabled':'Disabled',x.qdisc,limit(x.download),limit(x.upload),x.overhead])):sqm?.values?'<p>No SQM queues returned by LuCI.</p>':missing('SQM queues'))+
+                '<p>Configured ceilings only. Zero disables shaping in that direction. Verify actual performance under load.</p>'+
+                '<h3>Bandwidth calculator</h3><p>Enter measured speeds in Mbps and preview a percentage. No settings are applied.</p>'+
+                '<div class=tiles><label>Download<input type=number min=0 max=100000 step=any value=500></label><label>Upload<input type=number min=0 max=100000 step=any value=40></label><label>Percent<input type=number min=1 max=100 value=90></label></div><strong class=good></strong>'+
+                (url?'<div class=links>'+link(['Open SQM settings','network/sqm'])+'</div>':'');
+            const fields=[...body.querySelectorAll('input')];
+            function calc(){
+                const [d,u,f]=fields.map(x=>x.valueAsNumber);
+                body.querySelector('strong').textContent=fields.every(x=>x.checkValidity()&&x.valueAsNumber>0)?
+                    '↓ '+Math.round(d*f*10)+' / ↑ '+Math.round(u*f*10)+' kbit/s':'Enter positive speeds and a percentage from 1 to 100.';
+            }
+            fields.forEach((x,j)=>{if(previous[j]!=null)x.value=previous[j];x.oninput=calc});calc();
+        } else {
+            if(!info){body.innerHTML=missing('System information');return}
+            const mem=info.memory||{}, mib=x=>Number.isFinite(x)?Math.round(x/1048576)+' MiB':'—';
+            body.innerHTML='<div class=tiles>'+tile('Uptime',age(info.uptime))+tile('Memory free',mib(mem.free),'of '+mib(mem.total))+tile('Available',mib(mem.available),'including reclaimable memory')+'</div>'+
+                '<h3>System load</h3><div class=tiles>'+(info.load||[]).map((v,i)=>tile([1,5,15][i]+' min',(v/65536).toFixed(2))).join('')+'</div><p>Load averages count tasks, not CPU percentage.</p>';
+        }
+    }
+    get('#tools').innerHTML='<p>'+(url?'Open native LuCI pages. Availability depends on firmware and permissions.':'Available through LuCI when installed. Preview links are inactive.')+'</p><div class=links>'+docs.map(link).join('')+'</div>';
+    return function update(data,now){
+        rememberTransitions(current.net,data.net,events,new Date().toLocaleTimeString());
+        current=data;
+        const list=data.net?.interface||[];
+        const active=new Set(list.map(x=>x.interface));
+        for(const name of history.keys())if(!active.has(name))history.delete(name);
+        for(const x of list){
+            const dev=x.l3_device||x.device, name=x.interface;
+            const a=data.devices?.[dev]?.stats,b=prev?.names.get(name)===dev?prev?.devices?.[dev]?.stats:null;
+            const rows=history.get(name)||[];
+            rows.push(['rx_bytes','tx_bytes'].map(k=>rate(a?.[k],b?.[k],(now-prev?.now)/1000)));
+            if(rows.length>61)rows.shift();
+            history.set(name,rows);
+        }
+        prev={now,devices:data.devices,names:new Map(list.map(i=>[i.interface,i.l3_device||i.device]))};
+        get('#board').textContent=[data.board?.model,data.board?.release?.description].filter(Boolean).join(' · ')||'Board information unavailable';
+        get('#stamp').textContent=url?'Read only · Last check '+new Date().toLocaleTimeString():snapshotLabel||'Sample data · Offline';
+        if(tab===6 && get('#alias') && root.activeElement===get('#alias'))return;
+        if(tab===6 && get('#alias') && get('#alias').value!==get('#alias').defaultValue)return;
+        if(tab!==2 || !get('#body input') || JSON.stringify(data.sqm)!==lastQueues)draw();
+        lastQueues=JSON.stringify(data.sqm);
+    };
+}

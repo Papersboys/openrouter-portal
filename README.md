@@ -1,6 +1,6 @@
 # OpenRouter Portal
 
-A proposed router-hosted dashboard for the GL-MT6000. Review only, December 12, 2026. No package has been installed. The incomplete Mac experiment in work/mac-prototype is reference material only. Do not deploy it.
+A router-hosted LuCI dashboard for the GL-MT6000. Experimental build, December 12, 2026. No package has been installed. The incomplete Mac experiment in work/mac-prototype is reference material only. Do not deploy it.
 
 ## What the live portal already does
 
@@ -16,7 +16,7 @@ System Overview reports ARMv8, OpenWrt 21.02-SNAPSHOT, roughly 1 GB of RAM and 6
 
 ## Hosting plan
 
-Prototype an installable LuCI application alongside the stock panel. Serve bundled assets from the router, reuse authenticated LuCI sessions and grant only narrow read permissions. Avoid a second login service, stored router passwords, cloud dependencies and a continuously running Mac. Keep a bounded in-memory history, label gaps after reboot and avoid frequent flash writes.
+Orbit is packaged as a LuCI application alongside the stock panel. Serve bundled assets from the router, reuse authenticated LuCI sessions and grant only narrow read permissions. Avoid a second login service, stored router passwords, cloud dependencies and a continuously running Mac. Keep a bounded in-memory history, label gaps after reboot and avoid frequent flash writes.
 
 Before installation verify LuCI package compatibility, access to client counters and active routing state, LAN-only exposure and an uninstall path. Check memory and CPU overhead under load. Leave router changes in the vendor UI initially. Installation and persistence through upgrades remain untested.
 
@@ -34,7 +34,7 @@ The GL.iNet Clients screen on December 12 showed three online deco-BE11000 entri
 
 Run integration code on the Flint. Keep the portal usable without cloud access. Use separate vendor authorization, never reuse the router password. If access expires, mark data stale and disable direct changes. Vendor handoffs must be labeled, and do not count as implemented native controls.
 
-First integration test: compare one known client and its serving node against the Deco app, then verify that loss of controller access leaves router monitoring usable. Verify eero ownership and role separately. No vendor sessions or write operations have been tested.
+First integration test: compare one known client and its serving node against the Deco app, then verify that loss of controller access leaves router monitoring usable. Verify eero ownership and role separately. The Deco owner UI was checked manually. Native controller integration and writes remain untested.
 
 References: [TP-Link Deco web controls](https://community.tp-link.com/en/home/kb/detail/412520), [Deco app controls](https://www.tp-link.com/us/support/faq/1593/), [eero health checks](https://support.eero.com/hc/en-us/articles/218036883-What-is-the-network-health-check-feature).
 
@@ -47,3 +47,25 @@ Open preview/index.html directly. The single-file preview has no external depend
 - [OpenWISP monitoring](https://openwisp.io/docs/dev/monitoring/user/intro.html) inspired correlated client, link and signal views. Try a mesh node → View connected clients. Real client associations require mesh controller data.
 
 These projects informed the interaction design. None needs to run on the router.
+
+## OpenWrt panel and experimental LuCI package
+
+Run `python3 luci/build.py` followed by `node tests/check.mjs` from the repository root. The builder syncs the OpenWrt tab in preview/index.html and creates work/luci-app-orbit_0.2.0-1_all.ipk. The standalone preview uses examples. The package contains only the Orbit status panel, menu and read ACL. It excludes the simulator and all private inventory. No credentials are needed to build it.
+
+The target is LuCI on OpenWrt 21.02 with luci-base, rpcd-mod-luci and a modern browser. Status → Orbit polls system, netifd, device counters, IPv4 leases and optional SQM configuration every five seconds while open. History stays in browser memory for up to 61 samples per interface. Counter resets, missing data and long gaps are shown as gaps. The calculator makes no changes. Tools opens existing LuCI pages, which may require additional privileges. No SSH service, cloud account or background monitor is added.
+
+Device installation remains unverified on GL.iNet firmware. Check installed dependencies, package policy and menu compatibility before deployment. The package has no post-install hooks. LuCI menu caches and rpcd ACLs may need a reload before the entry appears. Removing luci-app-orbit removes its three files. Do not force dependencies or replace vendor firmware.
+
+Source references for the 21.02 branch
+- [LuCI network API](https://github.com/openwrt/luci/blob/openwrt-21.02/modules/luci-base/htdocs/luci-static/resources/network.js)
+- [Status menu](https://github.com/openwrt/luci/blob/openwrt-21.02/modules/luci-mod-status/root/usr/share/luci/menu.d/luci-mod-status.json) and [DHCP lease handling](https://github.com/openwrt/luci/blob/openwrt-21.02/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/40_dhcp.js)
+- [SQM settings and units](https://github.com/openwrt/luci/blob/openwrt-21.02/applications/luci-app-sqm/htdocs/luci-static/resources/view/network/sqm.js)
+
+
+## Version 0.2
+
+Overview shows per-interface RX/TX rates and records up to 30 observed link transitions in the current browser session. Open an interface to inspect its IP configuration and recent throughput. Rates are derived from byte deltas and elapsed time. No external pings or cloud calls run. Gaps in polling can hide changes. GL.iNet interface names are used for the friendly labels.
+
+Mesh groups DHCP hostnames beginning with Deco or eero. Select a candidate and save a room label in browser storage. Labels use MAC addresses where available. Clearing a label removes the saved entry. This does not rename a node on the controller. No topology, association or reachability claims are derived from leases.
+
+The six read operations were exercised against the Flint 2 through its authenticated LuCI endpoint. The firmware returned an empty SQM list during validation. Package tests exercise the view adapter with mocked calls. Package installation, real browser polling on the router and controller writes have not been tested.
