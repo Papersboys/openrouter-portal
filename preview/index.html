@@ -17,6 +17,11 @@ footer{text-align:center;font-size:12px;color:#99a9bf;margin:18px 0 30px}
 <script>
 // Only rendered labels are localized. Control payloads and device identifiers stay unchanged.
 const orbitChinese=new Map(Object.entries({
+    'Internet traffic':'互联网流量','Throughput':'实际吞吐量','Not a speed test':'非宽带测速','LuCI response':'LuCI 响应',
+    'Low latency':'低延迟','Moderate latency':'中等延迟','High latency':'高延迟','Local response only':'仅本地响应','No ping reply':'Ping 无响应',
+    'LAN latency':'局域网延迟','LAN latency unavailable':'暂无局域网延迟数据','Simulated LAN ping':'模拟局域网延迟',
+    'LAN ping · Mac → device':'局域网延迟 · Mac → 设备','LAN ping · Collector → device':'局域网延迟 · 采集端 → 设备','No reply':'无响应','No IP':'无 IP 地址',
+    'LAN latency measures the local path to each device. A device may ignore ping. A dash means no reading. Zero means idle.':'局域网延迟指采集端到各设备的往返时间。设备可能不响应 Ping。短横线表示暂无数据，速率为零表示空闲。',
     'Network map':'网络地图','Devices':'设备','Traffic':'流量','Router':'路由器','Primary':'主导航',
     'Sample data':'示例数据','Offline':'离线','WAN snapshot':'外网快照','Router snapshot':'路由器快照',
     'Private snapshot':'本地快照','Snapshot':'快照','Last known':'上次记录','All devices':'所有设备',
@@ -323,12 +328,22 @@ function metricPlot(rows,key){
     return '<defs><linearGradient id="fade-'+key+'" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".32"/><stop offset="1" stop-color="currentColor" stop-opacity=".01"/></linearGradient></defs>'+paths;
 }
 
+function internetStatus(item){
+    if(item.source==='local')return ['Local response only','neutral'];
+    if(item.timeout)return ['No ping reply','high'];
+    if(!Number.isFinite(item.ms))return ['Latency unavailable','neutral'];
+    return item.ms<50?['Low latency','low']:item.ms<100?['Moderate latency','mid']:['High latency','high'];
+}
+
 function performancePanel(root,probe,live){
     const series=[];
     let release;
     const style=document.createElement('style');
     style.textContent=`
     .vitals{margin:0 0 18px;min-width:0}h2+.vitals{margin-top:12px}
+    .wanTitle{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:0 0 10px}
+    .wanTitle b{font-size:16px}.wanTitle span{border-radius:6px;background:#1a2b3d;font-size:12px;padding:4px 9px;font-weight:650}
+    .wanTitle .low{color:#6de5c6;background:#12332f}.wanTitle .mid{color:#ffd184;background:#382d21}.wanTitle .high{color:#ffa99d;background:#3c222c}
     .meters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
     .meter{background:linear-gradient(130deg,#142035,#0e1828);border:1px solid #273850;border-radius:16px;overflow:hidden;padding:13px 16px 6px;color:var(--ink);min-width:0;font-variant-numeric:tabular-nums}
     .meter .row{flex-wrap:nowrap;gap:5px}
@@ -353,7 +368,10 @@ function performancePanel(root,probe,live){
         .meter strong{font-size:23px}.meter b{font-size:12px}.meter .unit{font-size:12px}
     }
     @container(max-width:525px){
-        .meters{grid-template-columns:repeat(2,minmax(0,1fr))}
+        .wanTitle{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:0 0 10px}
+    .wanTitle b{font-size:16px}.wanTitle span{border-radius:6px;background:#1a2b3d;font-size:12px;padding:4px 9px;font-weight:650}
+    .wanTitle .low{color:#6de5c6;background:#12332f}.wanTitle .mid{color:#ffd184;background:#382d21}.wanTitle .high{color:#ffa99d;background:#3c222c}
+    .meters{grid-template-columns:repeat(2,minmax(0,1fr))}
         .meter:last-child{grid-column:1/-1;display:grid;grid-template-columns:40% 1fr;gap:0 12px}
         .meter:last-child .trace{grid-column:2;grid-row:1/3;margin:0}
         .meter .trace svg{height:42px}.meter:last-child .trace svg{height:50px}
@@ -386,12 +404,12 @@ function performancePanel(root,probe,live){
         const card=([key,name,color,icon])=>{
             const peak=rows.map(r=>r[key]).filter(Number.isFinite);
             const stat=key==='ms'?'Avg '+fmt(average,true)+' ms':'Peak '+fmt(peak.length?Math.max(...peak):null,false)+' Mbps';
-            return '<div class=meter style="--ink:'+color+'"><div class=row><b><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="'+icon+'"/></svg>'+name+'</b><small class=stat>'+stat+'</small></div>'+
+            return '<div class=meter style="--ink:'+color+'"><div class=row><b><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="'+icon+'"/></svg>'+(key==='ms'&&last.source==='local'?'LuCI response':name)+'</b><small class=stat>'+stat+'</small></div>'+
                 '<div><strong></strong><small class=unit>'+(key==='ms'?'ms':'Mbps')+'</small></div>'+
                 '<div class=trace><svg tabindex="0" role="img" aria-label="'+name+' history" viewBox="0 0 300 56" preserveAspectRatio="none">'+metricPlot(rows,key)+'</svg></div></div>';
         };
         host.className='vitals';
-        host.innerHTML='<div class=meters>'+metrics.map(card).join('')+'</div><div class="meterFoot row"><div class=timing><output></output><small>All WANs · '+duration+'</small></div>'+
+        host.innerHTML='<div class=wanTitle><b>Internet traffic</b><span></span><small>Throughput · Not a speed test</small></div><div class=meters>'+metrics.map(card).join('')+'</div><div class="meterFoot row"><div class=timing><output></output><small>All WANs · '+duration+'</small></div>'+
             '<div class=row><small>'+source+'</small>'+(live?'<button type=button class=probe>'+(probe.internet?'Stop ping':'Ping 1.1.1.1')+'</button>':'')+'</div></div>'+
             (details?'<div class="detail row"><span>Average latency &nbsp;'+fmt(average,true)+' ms</span><span>Jitter &nbsp;'+fmt(jitter,true)+' ms</span><span>'+replies+(replies===1?' reply':' replies')+' · '+missed+(missed===1?' timeout':' timeouts')+'</span></div>':'');
         const cards=host.querySelectorAll('.meter');
@@ -404,6 +422,8 @@ function performancePanel(root,probe,live){
             if(live&&inspect)release=setTimeout(()=>show(rows.length-1,false),8000);
             host.classList.toggle('inspecting',inspect);
             host.style.setProperty('--at',(span?(item.time-rows[0].time)*100/span:100)+'%');
+            const badge=host.querySelector('.wanTitle span');
+            [badge.textContent,badge.className]=internetStatus(item);
             const when=index===rows.length-1?'Latest':Math.round((last.time-item.time)/1000)+'s earlier';
             output.textContent=when+(item.timeout?' · Ping timed out':item.ms===null?' · No latency sample':'');
             cards.forEach((card,j)=>{
@@ -876,7 +896,7 @@ function controlDialog(root, mode, send, esc, states=new Map(), title=node=>node
     dialog button{padding:8px 12px}dialog button:disabled{opacity:.45;cursor:default}
     dialog .caps{display:grid;grid-template-columns:1fr 1fr;gap:12px}dialog input{margin-top:4px;width:100%;min-width:0;box-sizing:border-box}
     dialog .bar{margin:12px 0}dialog hr{border:0;border-top:1px solid #304059;margin:18px 0}
-    @media(max-width:880px){.line{grid-template-columns:1fr 1fr}.head{display:none}.line .id{grid-column:1/-1}.line .rate:before{content:'↓ Download ';display:block;font-size:12px}.line .tx:before{content:'↑ Upload '}.actions{grid-column:1/-1}.actions button{min-height:40px}}
+    @media(max-width:880px){.line{grid-template-columns:1fr 1fr}.head{display:none}.line .rate:before{content:'↓ Download ';display:block;font-size:12px}.line .tx:before{content:'↑ Upload '}.actions{grid-column:1/-1}.actions button{min-height:40px}}
     `;
     root.append(style,modal);
     const get=s=>modal.querySelector(s);
@@ -1068,6 +1088,13 @@ function boostControls(root,mode,send,policies){
     };
 }
 // This table is shared by the static export, the simulator and the LuCI view.
+function clientMbps(kiloBytes){
+    if(!Number.isFinite(kiloBytes)||kiloBytes<0)return '—';
+    if(!kiloBytes)return '0';
+    const rate=kiloBytes/125;
+    return rate<0.01?'&lt;0.01':rate.toFixed(2);
+}
+
 function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null,policies=new Map()){
     const root=host.attachShadow({mode:'open'});
     const $=selector=>root.querySelector(selector);
@@ -1091,23 +1118,34 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     .line b{overflow-wrap:anywhere;display:block}.line small{display:block;margin-top:3px}.node{display:flex;gap:8px;align-items:center;overflow-wrap:anywhere}
     .node:before{content:'';display:block;border-radius:3px;width:8px;height:13px;background:var(--tone);flex:none}
     .rate{font-variant-numeric:tabular-nums;color:var(--mint);font-weight:600}.tx{color:var(--violet)}.rate i{display:block;margin-top:5px;height:3px;background:currentColor;border-radius:2px}
+    .rtt{font-variant-numeric:tabular-nums;font-weight:600;color:#a1b1c8}
+    .rtt i{display:block;height:3px;margin-top:5px;background:currentColor;border-radius:2px}
+    .rtt small{display:inline}.rtt.low{color:#78e0bc}.rtt.mid{color:#ffca75}.rtt.high{color:#ffa495}
+    .path small{margin-left:16px}.legend{gap:6px 14px}
+    @media(max-width:880px){
+        .line .rtt{grid-column:1/-1;display:flex;align-items:center;gap:6px}
+        .line .rtt:before{content:'LAN latency';color:var(--muted);font-size:12px}
+        :host(:lang(zh)) .line .rtt:before{content:'局域网延迟'}
+        .line .rtt i{max-width:38%;margin:0 0 0 6px}
+        .line .id{grid-column:1;min-width:0}.path{justify-self:end}
+    }
     .pill{font-size:12px;background:#213045;padding:4px 8px;border-radius:8px;justify-self:start}
     .foot{color:#95a4bc;margin-top:16px;font-size:12px}.warn{color:#ffd489}
     @media(max-width:760px){.head{display:none}.line{grid-template-columns:1fr 1fr;gap:10px;padding:15px 4px}
-    .id{grid-column:1/-1}.line .rate:before{content:'↓ Download ';display:block;font-size:12px}.line .tx:before{content:'↑ Upload '}
+    .line .rate:before{content:'↓ Download ';display:block;font-size:12px}.line .tx:before{content:'↑ Upload '}
     .links{display:grid;grid-template-columns:repeat(2,1fr)}.links button{min-width:0;font-size:13px;padding:8px}.filters input{flex-basis:100%}select{flex:1;min-width:110px}}
     @media(max-width:880px){:host(:lang(zh)) .line .rate:before{content:'↓ 下载 '}:host(:lang(zh)) .line .tx:before{content:'↑ 上传 '}}
     </style><div class=bar><h2>Devices</h2><small id=time></small></div>
     <div id=nodes class=links></div>
     <div class=filters><input type=search placeholder="Search device, room, IP or MAC" aria-label="Search devices">
     <select id=scope aria-label="Device status"><option value=online>Online</option><option value=active>Moving data</option><option value=offline>Offline</option><option value=all>All devices</option></select>
-    <select id=order aria-label="Order devices"><option value=total>Most traffic</option><option value=down>Download</option><option value=up>Upload</option><option value=name>Device name</option><option value=node>Mesh node</option><option value=band>Connection</option></select></div>
-    <div class="bar legend"><span id=count aria-live=polite></span><span>KB/s · Measured traffic at capture</span></div>
+    <select id=order aria-label="Order devices"><option value=total>Most traffic</option><option value=down>Download</option><option value=up>Upload</option><option value=lanMs>LAN latency</option><option value=name>Device name</option><option value=node>Mesh node</option><option value=band>Connection</option></select></div>
+    <div class="bar legend"><span id=count aria-live=polite></span><span id=pathInfo></span></div>
     <div class=boostNote role=status aria-live=polite></div><div class="line head"></div><div id=rows></div><div class=foot id=note></div>`;
     const boost=boostControls(root,mode,send,policies);
     const bindControls=controlDialog(root,mode,send,esc,policies,title,boost);
-    const keys=['name','node','band','down','up'];
-    const headings=['Device','Mesh node','Connection','↓ Download','↑ Upload'];
+    const keys=['name','node','down','up','lanMs'];
+    const headings=['Device','Mesh node','↓ Download','↑ Upload','LAN latency'];
     keys.forEach((k,i)=>{
         const b=document.createElement('button');b.type='button';b.textContent=headings[i];
         b.onclick=()=>{reverse=k===sort?!reverse:false;sort=k;$('#order').value=k;render()};
@@ -1143,20 +1181,27 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
         $('.head').querySelectorAll('button').forEach((b,i)=>{
             const chosen=sort===keys[i];
             b.className=chosen?'active':'';
-            b.textContent=headings[i]+(chosen?((i<3)!==reverse?' ↑':' ↓'):'');
+            b.textContent=headings[i]+(chosen?((i<2)!==reverse?' ↑':' ↓'):'');
         });
         $('#count').textContent=feed?.leases?rows.length+' leases · Connection status unavailable':rows.length+' shown · '+online.length+' online · '+(clients.length-online.length)+' offline';
+        $('#pathInfo').textContent=!feed?.lanProbe?'LAN latency unavailable':mode==='sample'?'Simulated LAN ping':feed.lanSource==='mac'?'LAN ping · Mac → device':'LAN ping · Collector → device';
         const peak=Math.max(1,...rows.flatMap(c=>[c.down,c.up]).filter(Number.isFinite));
         function speed(n,up){
-            if(!Number.isFinite(n))return '<span class=muted>—</span>';
-            return '<span class="rate '+(up?'tx':'')+'">'+n.toLocaleString()+' <small style="display:inline">KB/s</small><i style="width:'+(n?Math.max(2,n*100/peak):0)+'%"></i></span>';
+            if(!Number.isFinite(n))return '<span class="rate '+(up?'tx':'')+'">—</span>';
+            return '<span class="rate '+(up?'tx':'')+'">'+clientMbps(n)+' <small style="display:inline">Mbps</small><i style="width:'+(n?Math.max(2,n*100/peak):0)+'%"></i></span>';
+        }
+        function latency(c){
+            const ms=c.lanMs;
+            if(!Number.isFinite(ms))return '<span class=rtt>'+(c.pingTimeout?'No reply':feed.lanProbe&&c.online&&!c.ip?'No IP':'—')+'</span>';
+            const level=ms<10?'low':ms<50?'mid':'high';
+            return '<span class="rtt '+level+'">'+ms.toFixed(1)+' <small>ms</small><i style="width:'+Math.max(3,Math.min(100,ms))+'%"></i></span>';
         }
         $('#rows').innerHTML=rows.map((c,i)=>'<div class=line><div class=id>'+(onTrace?'<button type=button data-trace="'+i+'">'+esc(c.name)+' ↗</button>':'<b>'+esc(c.name)+'</b>')+'<small>'+esc([c.ip,c.mac].filter(Boolean).join(' · '))+'</small></div>'+
-            (c.node?'<span class=node style="--tone:'+colors[nodes.indexOf(c.node)%6]+'">'+esc(title(c.node))+'</span>':'<span class=muted>'+(!feed?.leases&&!c.online?'Offline':c.conflict?'Multiple reports':'Unconfirmed')+'</span>')+
-            '<span class=pill>'+esc(band(c.band))+'</span>'+speed(c.down,false)+speed(c.up,true)+'<div class=actions><button type=button class=boost data-boost="'+i+'"></button><button type=button class=manage data-control="'+i+'">Manage</button></div></div>').join('')||'<p>No matching devices.</p>';
+            '<div class=path>'+(c.node?'<span class=node style="--tone:'+colors[nodes.indexOf(c.node)%6]+'">'+esc(title(c.node))+'</span>':'<span class=muted>'+(!feed?.leases&&!c.online?'Offline':c.conflict?'Multiple reports':'Unconfirmed')+'</span>')+
+            '<small>'+esc(band(c.band))+'</small></div>'+speed(c.down,false)+speed(c.up,true)+latency(c)+'<div class=actions><button type=button class=boost data-boost="'+i+'"></button><button type=button class=manage data-control="'+i+'">Manage</button></div></div>').join('')||'<p>No matching devices.</p>';
         root.querySelectorAll('[data-trace]').forEach(b=>b.onclick=()=>onTrace(rows[b.dataset.trace]));
         boost.bind(rows,clients,stale,bindControls(rows));
-        $('#note').textContent=feed?.leases?'Only DHCP leases are available. Connect the Deco collector for mesh nodes and per-device rates.':'Node and traffic readings are collected sequentially. A dash means no reading. Zero means no traffic reported at that moment.';
+        $('#note').textContent=feed?.leases?'Only DHCP leases are available. Connect the Deco collector for mesh nodes and per-device rates.':'LAN latency measures the local path to each device. A device may ignore ping. A dash means no reading. Zero means idle.';
     }
     $('input').oninput=render;$('#scope').onchange=()=>{if(['all','offline'].includes($('#scope').value))room='';render()};$('#order').onchange=()=>{sort=$('#order').value;reverse=false;render()};
     render();
@@ -1377,9 +1422,12 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
             }))};
             if(!refreshClients){
                 const box=document.createElement('div');
-                body.replaceChildren(box);
+                const summary=document.createElement('div');
+                summary.id='deviceWan';
+                body.replaceChildren(summary,box);
                 refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample',null,send,roomFilter,map.label,policies);
             }else refreshClients(feed);
+            if(!get('#deviceWan').classList.contains('inspecting'))vitals.draw(get('#deviceWan'));
             return;
         }
         refreshClients=null;
@@ -1478,7 +1526,7 @@ function sampleDevices(){
     const clients=[];
     for(let i=1;i<=6;i++)for(let j=0;j<counts[i];j++){
         clients.push({i,j,name:client(i,j),node:names[i],ip:'192.0.2.'+(clients.length+1),online:true,
-            band:['band2_4','band5','band6'][j%3],down:j%3===0?i*51+j:0,up:j%3===0?i*3+j:0});
+            lanMs:j===4?null:j===2?87.6:2+i+j*1.3,pingTimeout:j===4,band:['band2_4','band5','band6'][j%3],down:j%3===0?i*51+j:0,up:j%3===0?i*3+j:0});
     }
     const nodes=names.slice(1,7);
     const details=Object.fromEntries(nodes.map((n,i)=>[n,{
@@ -1487,7 +1535,7 @@ function sampleDevices(){
         mac:'02:00:00:00:00:0'+i,ip:'192.0.2.'+(20+i),parent:i?nodes[0]:null,
         bands:i?i<3?['band5','band6']:['band2_4','band5']:[],signal:{band2_4:2,band5:3,band6:2}
     }]));
-    return {clients,nodes,details,system:{
+    return {lanProbe:true,clients,nodes,details,system:{
         mode:'AP',load:{cpu_usage:16,mem_usage:38},internet:{link:'plugged',ipv4:'online',ipv6:'offline'},
         clock:{time:'12:00',tz_region:'UTC'},logs:['ALL','ERROR','WARNING','INFO'],
         radios:['band2_4','band5_1','band6','iot','mlo'].map((band,i)=>({

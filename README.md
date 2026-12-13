@@ -2,7 +2,7 @@
 
 Orbit is a network dashboard for the GL.iNet Flint 2 (GL-MT6000) and TP-Link Deco mesh systems. Select a room to see which devices use its Deco, how much traffic they’re moving, and which internet links are up.
 
-**Version 0.10 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
+**Version 0.11 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
 
 ## English / 简体中文
 
@@ -33,7 +33,7 @@ Use the pencil beside a room name to edit its label. Orbit saves labels in the c
 
 ## Speed and latency
 
-On **Network map** or **Traffic**, hover, tap or focus a chart and use the arrow keys to compare download, upload and latency at the same time. Home and End jump to the first and last samples. Escape returns to the latest readings. The live panel resumes after eight seconds of inactivity.
+On **Network map**, **Devices** or **Traffic**, hover, tap or focus a chart and use the arrow keys to compare download, upload and latency at the same time. Home and End jump to the first and last samples. Escape returns to the latest readings. The live panel resumes after eight seconds of inactivity.
 
 - **Download and upload** show observed throughput in Mbps across active WAN interfaces. Orbit counts each shared network device once. These readings reflect current usage and do not measure maximum line capacity.
 - **Latency** defaults to the elapsed time for the browser’s LuCI board request, including API processing. Choose **Ping 1.1.1.1** to measure internet latency from the router. A root LuCI session sends one fixed ICMP echo per visible five-second poll until you select **Stop ping**, reload, or leave Orbit. No Python service is required. Switching sources clears the previous latency trace.
@@ -45,7 +45,7 @@ On **Network map** or **Traffic**, hover, tap or focus a chart and use the arrow
 | --- | --- | --- |
 | Network map | Optional Deco collector | Lines show logical membership. Open Deco for reported uplink bands and known parents. Client load is each node’s share of all online clients. |
 | Deco | Optional Deco collector | Select a unit for its hardware, firmware, connected clients, parent, and reported uplink levels. Wi-Fi shows main, guest, IoT, and MLO networks when available. |
-| Devices | Deco snapshot or DHCP leases | Deco reports the serving node, connection band, and observed download and upload in KB/s. A dash means no reading. DHCP alone provides no proof of association or current speed. |
+| Devices | Deco snapshot or DHCP leases | Deco reports the serving node, connection band, and observed download and upload converted from KB/s to Mbps. A dash means no reading. DHCP alone provides no proof of association or current speed. |
 | Traffic | OpenWrt interface counters | Rates in Mbps come from byte deltas. Missing samples, long polling gaps, and counter resets leave gaps in the chart. |
 | Router | LuCI system, network, lease, and optional SQM data | Review link changes, inventory, leases, queues, and system health. The SQM calculator only estimates settings. |
 
@@ -61,7 +61,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.10.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.11.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -90,7 +90,7 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.10.0-1_all.ipk
+opkg install /tmp/luci-app-orbit_0.11.0-1_all.ipk
 ```
 
 Sign in to LuCI and open **Status → Orbit**. The panel polls every five seconds while open and keeps up to 61 samples per interface and 30 link transitions in browser memory. If the menu is missing, check LuCI menu registration and rpcd permissions.
@@ -106,6 +106,12 @@ python3 /usr/share/orbit/deco.py MAIN_DECO_IP --certificate /path/to/verified-de
 ```
 
 Enter the Deco owner password at the prompt. Omit `--repeat` for a single capture. Each successful sweep replaces `/tmp/orbit-clients.json` atomically. Repeat mode waits 60 seconds between sweeps.
+
+For optional **LAN latency**, append `--ping-lan 192.168.1.0/24` to the collector command, substituting your own private IPv4 subnet. This requires the system `ping` utility. Each sweep sends one echo to each unique online client address in that subnet, with up to four probes running at once. The dashboard shows the round trip from the collector to the device. Measuring internet latency from a device itself requires a measurement on that device.
+
+Click **LAN latency** to sort slowest first. **No reply** means the probe timed out. A device can ignore ping while remaining online. **No IP** means Deco did not provide an address. A dash indicates an unavailable reading. Device rates show traffic at capture time. Bars compare speed within the visible list and latency on a 0–100 ms scale. LAN colors change at 10 and 50 ms. Internet latency badges change at 50 and 100 ms. These thresholds are visual guides.
+
+在**设备**页面，顶部显示外网总流量和延迟。点击**局域网延迟**可按延迟排序。每行的延迟是采集端到设备的往返时间。设备不响应 Ping 时仍可能在线。
 
 Compare a known device with the Deco app. Orbit assigns a client only when exactly one node reports its MAC online. A roaming client can appear on multiple nodes during a sweep. **Last known** means the snapshot is more than three minutes old.
 

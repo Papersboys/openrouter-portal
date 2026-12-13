@@ -127,9 +127,12 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
             }))};
             if(!refreshClients){
                 const box=document.createElement('div');
-                body.replaceChildren(box);
+                const summary=document.createElement('div');
+                summary.id='deviceWan';
+                body.replaceChildren(summary,box);
                 refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample',null,send,roomFilter,map.label,policies);
             }else refreshClients(feed);
+            if(!get('#deviceWan').classList.contains('inspecting'))vitals.draw(get('#deviceWan'));
             return;
         }
         refreshClients=null;

@@ -1,4 +1,11 @@
 // This table is shared by the static export, the simulator and the LuCI view.
+function clientMbps(kiloBytes){
+    if(!Number.isFinite(kiloBytes)||kiloBytes<0)return '—';
+    if(!kiloBytes)return '0';
+    const rate=kiloBytes/125;
+    return rate<0.01?'&lt;0.01':rate.toFixed(2);
+}
+
 function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null,policies=new Map()){
     const root=host.attachShadow({mode:'open'});
     const $=selector=>root.querySelector(selector);
@@ -22,23 +29,34 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     .line b{overflow-wrap:anywhere;display:block}.line small{display:block;margin-top:3px}.node{display:flex;gap:8px;align-items:center;overflow-wrap:anywhere}
     .node:before{content:'';display:block;border-radius:3px;width:8px;height:13px;background:var(--tone);flex:none}
     .rate{font-variant-numeric:tabular-nums;color:var(--mint);font-weight:600}.tx{color:var(--violet)}.rate i{display:block;margin-top:5px;height:3px;background:currentColor;border-radius:2px}
+    .rtt{font-variant-numeric:tabular-nums;font-weight:600;color:#a1b1c8}
+    .rtt i{display:block;height:3px;margin-top:5px;background:currentColor;border-radius:2px}
+    .rtt small{display:inline}.rtt.low{color:#78e0bc}.rtt.mid{color:#ffca75}.rtt.high{color:#ffa495}
+    .path small{margin-left:16px}.legend{gap:6px 14px}
+    @media(max-width:880px){
+        .line .rtt{grid-column:1/-1;display:flex;align-items:center;gap:6px}
+        .line .rtt:before{content:'LAN latency';color:var(--muted);font-size:12px}
+        :host(:lang(zh)) .line .rtt:before{content:'局域网延迟'}
+        .line .rtt i{max-width:38%;margin:0 0 0 6px}
+        .line .id{grid-column:1;min-width:0}.path{justify-self:end}
+    }
     .pill{font-size:12px;background:#213045;padding:4px 8px;border-radius:8px;justify-self:start}
     .foot{color:#95a4bc;margin-top:16px;font-size:12px}.warn{color:#ffd489}
     @media(max-width:760px){.head{display:none}.line{grid-template-columns:1fr 1fr;gap:10px;padding:15px 4px}
-    .id{grid-column:1/-1}.line .rate:before{content:'↓ Download ';display:block;font-size:12px}.line .tx:before{content:'↑ Upload '}
+    .line .rate:before{content:'↓ Download ';display:block;font-size:12px}.line .tx:before{content:'↑ Upload '}
     .links{display:grid;grid-template-columns:repeat(2,1fr)}.links button{min-width:0;font-size:13px;padding:8px}.filters input{flex-basis:100%}select{flex:1;min-width:110px}}
     @media(max-width:880px){:host(:lang(zh)) .line .rate:before{content:'↓ 下载 '}:host(:lang(zh)) .line .tx:before{content:'↑ 上传 '}}
     </style><div class=bar><h2>Devices</h2><small id=time></small></div>
     <div id=nodes class=links></div>
     <div class=filters><input type=search placeholder="Search device, room, IP or MAC" aria-label="Search devices">
     <select id=scope aria-label="Device status"><option value=online>Online</option><option value=active>Moving data</option><option value=offline>Offline</option><option value=all>All devices</option></select>
-    <select id=order aria-label="Order devices"><option value=total>Most traffic</option><option value=down>Download</option><option value=up>Upload</option><option value=name>Device name</option><option value=node>Mesh node</option><option value=band>Connection</option></select></div>
-    <div class="bar legend"><span id=count aria-live=polite></span><span>KB/s · Measured traffic at capture</span></div>
+    <select id=order aria-label="Order devices"><option value=total>Most traffic</option><option value=down>Download</option><option value=up>Upload</option><option value=lanMs>LAN latency</option><option value=name>Device name</option><option value=node>Mesh node</option><option value=band>Connection</option></select></div>
+    <div class="bar legend"><span id=count aria-live=polite></span><span id=pathInfo></span></div>
     <div class=boostNote role=status aria-live=polite></div><div class="line head"></div><div id=rows></div><div class=foot id=note></div>`;
     const boost=boostControls(root,mode,send,policies);
     const bindControls=controlDialog(root,mode,send,esc,policies,title,boost);
-    const keys=['name','node','band','down','up'];
-    const headings=['Device','Mesh node','Connection','↓ Download','↑ Upload'];
+    const keys=['name','node','down','up','lanMs'];
+    const headings=['Device','Mesh node','↓ Download','↑ Upload','LAN latency'];
     keys.forEach((k,i)=>{
         const b=document.createElement('button');b.type='button';b.textContent=headings[i];
         b.onclick=()=>{reverse=k===sort?!reverse:false;sort=k;$('#order').value=k;render()};
@@ -74,20 +92,27 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
         $('.head').querySelectorAll('button').forEach((b,i)=>{
             const chosen=sort===keys[i];
             b.className=chosen?'active':'';
-            b.textContent=headings[i]+(chosen?((i<3)!==reverse?' ↑':' ↓'):'');
+            b.textContent=headings[i]+(chosen?((i<2)!==reverse?' ↑':' ↓'):'');
         });
         $('#count').textContent=feed?.leases?rows.length+' leases · Connection status unavailable':rows.length+' shown · '+online.length+' online · '+(clients.length-online.length)+' offline';
+        $('#pathInfo').textContent=!feed?.lanProbe?'LAN latency unavailable':mode==='sample'?'Simulated LAN ping':feed.lanSource==='mac'?'LAN ping · Mac → device':'LAN ping · Collector → device';
         const peak=Math.max(1,...rows.flatMap(c=>[c.down,c.up]).filter(Number.isFinite));
         function speed(n,up){
-            if(!Number.isFinite(n))return '<span class=muted>—</span>';
-            return '<span class="rate '+(up?'tx':'')+'">'+n.toLocaleString()+' <small style="display:inline">KB/s</small><i style="width:'+(n?Math.max(2,n*100/peak):0)+'%"></i></span>';
+            if(!Number.isFinite(n))return '<span class="rate '+(up?'tx':'')+'">—</span>';
+            return '<span class="rate '+(up?'tx':'')+'">'+clientMbps(n)+' <small style="display:inline">Mbps</small><i style="width:'+(n?Math.max(2,n*100/peak):0)+'%"></i></span>';
+        }
+        function latency(c){
+            const ms=c.lanMs;
+            if(!Number.isFinite(ms))return '<span class=rtt>'+(c.pingTimeout?'No reply':feed.lanProbe&&c.online&&!c.ip?'No IP':'—')+'</span>';
+            const level=ms<10?'low':ms<50?'mid':'high';
+            return '<span class="rtt '+level+'">'+ms.toFixed(1)+' <small>ms</small><i style="width:'+Math.max(3,Math.min(100,ms))+'%"></i></span>';
         }
         $('#rows').innerHTML=rows.map((c,i)=>'<div class=line><div class=id>'+(onTrace?'<button type=button data-trace="'+i+'">'+esc(c.name)+' ↗</button>':'<b>'+esc(c.name)+'</b>')+'<small>'+esc([c.ip,c.mac].filter(Boolean).join(' · '))+'</small></div>'+
-            (c.node?'<span class=node style="--tone:'+colors[nodes.indexOf(c.node)%6]+'">'+esc(title(c.node))+'</span>':'<span class=muted>'+(!feed?.leases&&!c.online?'Offline':c.conflict?'Multiple reports':'Unconfirmed')+'</span>')+
-            '<span class=pill>'+esc(band(c.band))+'</span>'+speed(c.down,false)+speed(c.up,true)+'<div class=actions><button type=button class=boost data-boost="'+i+'"></button><button type=button class=manage data-control="'+i+'">Manage</button></div></div>').join('')||'<p>No matching devices.</p>';
+            '<div class=path>'+(c.node?'<span class=node style="--tone:'+colors[nodes.indexOf(c.node)%6]+'">'+esc(title(c.node))+'</span>':'<span class=muted>'+(!feed?.leases&&!c.online?'Offline':c.conflict?'Multiple reports':'Unconfirmed')+'</span>')+
+            '<small>'+esc(band(c.band))+'</small></div>'+speed(c.down,false)+speed(c.up,true)+latency(c)+'<div class=actions><button type=button class=boost data-boost="'+i+'"></button><button type=button class=manage data-control="'+i+'">Manage</button></div></div>').join('')||'<p>No matching devices.</p>';
         root.querySelectorAll('[data-trace]').forEach(b=>b.onclick=()=>onTrace(rows[b.dataset.trace]));
         boost.bind(rows,clients,stale,bindControls(rows));
-        $('#note').textContent=feed?.leases?'Only DHCP leases are available. Connect the Deco collector for mesh nodes and per-device rates.':'Node and traffic readings are collected sequentially. A dash means no reading. Zero means no traffic reported at that moment.';
+        $('#note').textContent=feed?.leases?'Only DHCP leases are available. Connect the Deco collector for mesh nodes and per-device rates.':'LAN latency measures the local path to each device. A device may ignore ping. A dash means no reading. Zero means idle.';
     }
     $('input').oninput=render;$('#scope').onchange=()=>{if(['all','offline'].includes($('#scope').value))room='';render()};$('#order').onchange=()=>{sort=$('#order').value;reverse=false;render()};
     render();

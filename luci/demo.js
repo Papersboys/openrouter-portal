@@ -6,7 +6,7 @@ function sampleDevices(){
     const clients=[];
     for(let i=1;i<=6;i++)for(let j=0;j<counts[i];j++){
         clients.push({i,j,name:client(i,j),node:names[i],ip:'192.0.2.'+(clients.length+1),online:true,
-            band:['band2_4','band5','band6'][j%3],down:j%3===0?i*51+j:0,up:j%3===0?i*3+j:0});
+            lanMs:j===4?null:j===2?87.6:2+i+j*1.3,pingTimeout:j===4,band:['band2_4','band5','band6'][j%3],down:j%3===0?i*51+j:0,up:j%3===0?i*3+j:0});
     }
     const nodes=names.slice(1,7);
     const details=Object.fromEntries(nodes.map((n,i)=>[n,{
@@ -15,7 +15,7 @@ function sampleDevices(){
         mac:'02:00:00:00:00:0'+i,ip:'192.0.2.'+(20+i),parent:i?nodes[0]:null,
         bands:i?i<3?['band5','band6']:['band2_4','band5']:[],signal:{band2_4:2,band5:3,band6:2}
     }]));
-    return {clients,nodes,details,system:{
+    return {lanProbe:true,clients,nodes,details,system:{
         mode:'AP',load:{cpu_usage:16,mem_usage:38},internet:{link:'plugged',ipv4:'online',ipv6:'offline'},
         clock:{time:'12:00',tz_region:'UTC'},logs:['ALL','ERROR','WARNING','INFO'],
         radios:['band2_4','band5_1','band6','iot','mlo'].map((band,i)=>({

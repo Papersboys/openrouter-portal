@@ -21,7 +21,7 @@ function controlDialog(root, mode, send, esc, states=new Map(), title=node=>node
     dialog button{padding:8px 12px}dialog button:disabled{opacity:.45;cursor:default}
     dialog .caps{display:grid;grid-template-columns:1fr 1fr;gap:12px}dialog input{margin-top:4px;width:100%;min-width:0;box-sizing:border-box}
     dialog .bar{margin:12px 0}dialog hr{border:0;border-top:1px solid #304059;margin:18px 0}
-    @media(max-width:880px){.line{grid-template-columns:1fr 1fr}.head{display:none}.line .id{grid-column:1/-1}.line .rate:before{content:'↓ Download ';display:block;font-size:12px}.line .tx:before{content:'↑ Upload '}.actions{grid-column:1/-1}.actions button{min-height:40px}}
+    @media(max-width:880px){.line{grid-template-columns:1fr 1fr}.head{display:none}.line .rate:before{content:'↓ Download ';display:block;font-size:12px}.line .tx:before{content:'↑ Upload '}.actions{grid-column:1/-1}.actions button{min-height:40px}}
     `;
     root.append(style,modal);
     const get=s=>modal.querySelector(s);

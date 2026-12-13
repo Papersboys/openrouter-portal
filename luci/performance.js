@@ -56,12 +56,22 @@ function metricPlot(rows,key){
     return '<defs><linearGradient id="fade-'+key+'" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".32"/><stop offset="1" stop-color="currentColor" stop-opacity=".01"/></linearGradient></defs>'+paths;
 }
 
+function internetStatus(item){
+    if(item.source==='local')return ['Local response only','neutral'];
+    if(item.timeout)return ['No ping reply','high'];
+    if(!Number.isFinite(item.ms))return ['Latency unavailable','neutral'];
+    return item.ms<50?['Low latency','low']:item.ms<100?['Moderate latency','mid']:['High latency','high'];
+}
+
 function performancePanel(root,probe,live){
     const series=[];
     let release;
     const style=document.createElement('style');
     style.textContent=`
     .vitals{margin:0 0 18px;min-width:0}h2+.vitals{margin-top:12px}
+    .wanTitle{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:0 0 10px}
+    .wanTitle b{font-size:16px}.wanTitle span{border-radius:6px;background:#1a2b3d;font-size:12px;padding:4px 9px;font-weight:650}
+    .wanTitle .low{color:#6de5c6;background:#12332f}.wanTitle .mid{color:#ffd184;background:#382d21}.wanTitle .high{color:#ffa99d;background:#3c222c}
     .meters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
     .meter{background:linear-gradient(130deg,#142035,#0e1828);border:1px solid #273850;border-radius:16px;overflow:hidden;padding:13px 16px 6px;color:var(--ink);min-width:0;font-variant-numeric:tabular-nums}
     .meter .row{flex-wrap:nowrap;gap:5px}
@@ -86,7 +96,10 @@ function performancePanel(root,probe,live){
         .meter strong{font-size:23px}.meter b{font-size:12px}.meter .unit{font-size:12px}
     }
     @container(max-width:525px){
-        .meters{grid-template-columns:repeat(2,minmax(0,1fr))}
+        .wanTitle{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:0 0 10px}
+    .wanTitle b{font-size:16px}.wanTitle span{border-radius:6px;background:#1a2b3d;font-size:12px;padding:4px 9px;font-weight:650}
+    .wanTitle .low{color:#6de5c6;background:#12332f}.wanTitle .mid{color:#ffd184;background:#382d21}.wanTitle .high{color:#ffa99d;background:#3c222c}
+    .meters{grid-template-columns:repeat(2,minmax(0,1fr))}
         .meter:last-child{grid-column:1/-1;display:grid;grid-template-columns:40% 1fr;gap:0 12px}
         .meter:last-child .trace{grid-column:2;grid-row:1/3;margin:0}
         .meter .trace svg{height:42px}.meter:last-child .trace svg{height:50px}
@@ -119,12 +132,12 @@ function performancePanel(root,probe,live){
         const card=([key,name,color,icon])=>{
             const peak=rows.map(r=>r[key]).filter(Number.isFinite);
             const stat=key==='ms'?'Avg '+fmt(average,true)+' ms':'Peak '+fmt(peak.length?Math.max(...peak):null,false)+' Mbps';
-            return '<div class=meter style="--ink:'+color+'"><div class=row><b><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="'+icon+'"/></svg>'+name+'</b><small class=stat>'+stat+'</small></div>'+
+            return '<div class=meter style="--ink:'+color+'"><div class=row><b><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="'+icon+'"/></svg>'+(key==='ms'&&last.source==='local'?'LuCI response':name)+'</b><small class=stat>'+stat+'</small></div>'+
                 '<div><strong></strong><small class=unit>'+(key==='ms'?'ms':'Mbps')+'</small></div>'+
                 '<div class=trace><svg tabindex="0" role="img" aria-label="'+name+' history" viewBox="0 0 300 56" preserveAspectRatio="none">'+metricPlot(rows,key)+'</svg></div></div>';
         };
         host.className='vitals';
-        host.innerHTML='<div class=meters>'+metrics.map(card).join('')+'</div><div class="meterFoot row"><div class=timing><output></output><small>All WANs · '+duration+'</small></div>'+
+        host.innerHTML='<div class=wanTitle><b>Internet traffic</b><span></span><small>Throughput · Not a speed test</small></div><div class=meters>'+metrics.map(card).join('')+'</div><div class="meterFoot row"><div class=timing><output></output><small>All WANs · '+duration+'</small></div>'+
             '<div class=row><small>'+source+'</small>'+(live?'<button type=button class=probe>'+(probe.internet?'Stop ping':'Ping 1.1.1.1')+'</button>':'')+'</div></div>'+
             (details?'<div class="detail row"><span>Average latency &nbsp;'+fmt(average,true)+' ms</span><span>Jitter &nbsp;'+fmt(jitter,true)+' ms</span><span>'+replies+(replies===1?' reply':' replies')+' · '+missed+(missed===1?' timeout':' timeouts')+'</span></div>':'');
         const cards=host.querySelectorAll('.meter');
@@ -137,6 +150,8 @@ function performancePanel(root,probe,live){
             if(live&&inspect)release=setTimeout(()=>show(rows.length-1,false),8000);
             host.classList.toggle('inspecting',inspect);
             host.style.setProperty('--at',(span?(item.time-rows[0].time)*100/span:100)+'%');
+            const badge=host.querySelector('.wanTitle span');
+            [badge.textContent,badge.className]=internetStatus(item);
             const when=index===rows.length-1?'Latest':Math.round((last.time-item.time)/1000)+'s earlier';
             output.textContent=when+(item.timeout?' · Ping timed out':item.ms===null?' · No latency sample':'');
             cards.forEach((card,j)=>{

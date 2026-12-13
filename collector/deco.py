@@ -1,5 +1,9 @@
 """Deco telemetry collector with an optional, separately enabled satellite reboot socket."""
 import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import subprocess
+import sys
 import base64
 import getpass
 import ipaddress
@@ -125,12 +129,57 @@ def system_info(client):
     return result
 
 
-def collect(client,host=None):
+def lan_network(value):
+    net=ipaddress.IPv4Network(value)
+    if not any(net.subnet_of(ipaddress.IPv4Network(block)) for block in
+               ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')):
+        raise ValueError('Expected a private LAN subnet')
+    return net
+
+
+def measure_client(ip):
+    wait='1000' if sys.platform=='darwin' else '1'
+    try:
+        probe=subprocess.run(['ping','-n','-c','1','-W',wait,str(ip)],timeout=2,
+                             capture_output=True, env=dict(os.environ,LC_ALL='C'))
+    except subprocess.TimeoutExpired:
+        return {'pingTimeout':True}
+    except OSError:
+        return {}
+    match=re.search(rb'time=([0-9]+(?:[.][0-9]+)?) *ms',probe.stdout)
+    if match and probe.returncode==0:
+        return {'lanMs':float(match[1])}
+    return {'pingTimeout':True} if b'100% packet loss' in probe.stdout else {}
+
+
+def client_latency(snapshot,network):
+    # Only online Deco records with a unique unicast address in the selected LAN.
+    online=[c for c in snapshot['clients'] if c['online'] and isinstance(c.get('ip'),str)]
+    counts=Counter(c['ip'] for c in online)
+    targets=[]
+    for c in online:
+        try:
+            addr=ipaddress.IPv4Address(c['ip'])
+        except ValueError:
+            continue
+        if (counts[c['ip']]==1 and addr in network and
+                addr not in (network.network_address,network.broadcast_address)):
+            targets.append((c,addr))
+    if targets:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for (client,_),reading in zip(targets,pool.map(measure_client,(addr for _,addr in targets))):
+                client.update(reading)
+    snapshot['lanProbe']=True
+
+
+def collect(client,host=None,network=None):
     nodes,details=inventory(client)
     def clients(node):
         return read(client,'client','client_list',node)['client_list']
     groups={node:clients(node) for node in nodes}
     result=normalize(nodes,clients('default'),groups,int(time.time()))
+    if network is not None:
+        client_latency(result,network)
     result.update(details=details,system=system_info(client),controller=host)
     return result
 
@@ -178,7 +227,7 @@ def reboot_one(client, snapshot, req, now=time.time):
     return {'accepted':True}
 
 
-def serve_reboots(client, path, host):
+def serve_reboots(client, path, host, network=None):
     """Serialize requests with collection. Never retry a potentially accepted request."""
     folder=Path('/tmp/orbit-deco')
     folder.mkdir(mode=0o700,exist_ok=True)
@@ -208,7 +257,7 @@ def serve_reboots(client, path, host):
         server.next_allowed=0
         try:
             while True:
-                server.snap=collect(client,host)
+                server.snap=collect(client,host,network)
                 server.snap['rebootEnabled']=True
                 write_snapshot(path,server.snap)
                 deadline=time.monotonic()+60
@@ -230,6 +279,8 @@ if __name__=='__main__':
     parser.add_argument('--output',type=Path,default=Path('/tmp/orbit-clients.json'))
     parser.add_argument('--repeat',action='store_true')
     parser.add_argument('--enable-reboot',action='store_true',help='Accept reviewed single satellite reboots in repeat mode')
+    parser.add_argument('--ping-lan',type=lan_network,metavar='CIDR',
+                        help='Measure local RTT to online Deco clients in this private subnet')
     args=parser.parse_args()
     if args.enable_reboot and not args.repeat:
         parser.error('--enable-reboot requires --repeat')
@@ -245,9 +296,9 @@ if __name__=='__main__':
     deco._transport._ssl_ctx=ctx
     with deco:
         if args.enable_reboot:
-            serve_reboots(deco,args.output,str(args.host))
+            serve_reboots(deco,args.output,str(args.host),args.ping_lan)
         while not args.enable_reboot:
-            snap=collect(deco,str(args.host))
+            snap=collect(deco,str(args.host),args.ping_lan)
             write_snapshot(args.output,snap)
             print('Captured',len(snap['clients']),'client records',flush=True)
             if not args.repeat:break
