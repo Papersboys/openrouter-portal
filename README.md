@@ -2,7 +2,7 @@
 
 Orbit is a network dashboard for the GL.iNet Flint 2 (GL-MT6000) and TP-Link Deco mesh systems. Select a room to see which devices use its Deco, how much traffic they’re moving, and which internet links are up.
 
-**Version 0.14 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
+**Version 0.15 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
 
 ## English / 简体中文
 
@@ -67,9 +67,24 @@ On **Network map**, **Devices** or **Traffic**, hover, tap or focus a chart and 
 | Deco | Optional Deco collector | Select a unit for its hardware, firmware, connected clients, parent, and reported uplink levels. Wi-Fi shows main, guest, IoT, and MLO networks when available. |
 | Devices | Deco snapshot or DHCP leases | Deco reports the serving node, connection band, and observed download and upload converted from KB/s to Mbps. A dash means no reading. DHCP alone provides no proof of association or current speed. |
 | Traffic | OpenWrt interface counters | Rates in Mbps come from byte deltas. Missing samples, long polling gaps, and counter resets leave gaps in the chart. |
+| VPN | Optional control service | Review the WireGuard rule, profile, handshake, kill switch, direct fallback and Orbit monitor. Use Refresh for current readings. |
 | Router | LuCI system, network, lease, and optional SQM data | Review link changes, inventory, leases, queues, and system health. The SQM calculator only estimates settings. |
 
-**Failover is always a simulation.** Orbit chooses the first available link in its display order, starting with `wan`, `secondwan`, `wwan`, and `tethering`. It does not change routes, probe internet reachability, or verify which uplink carried a connection.
+**Network map → Simulate failover** models WAN links only. Orbit chooses the first available link in its display order, starting with `wan`, `secondwan`, `wwan`, and `tethering`. It does not change routes, probe internet reachability, or verify which uplink carried a connection.
+
+## WireGuard failover
+
+Open **VPN** or **Settings → VPN failover**. The left panel shows the last reading. The form edits a draft. In the offline demo, enable the tunnel, pick a different backup profile and choose **Simulate failure**. **Review simulation → Save simulation** keeps the scenario until reset or reload. These actions send no router commands.
+
+**Direct fallback can expose traffic outside the VPN.** Check the kill switch and direct default route before enabling a plan. Orbit displays these settings and leaves them unchanged. Use the [GL.iNet VPN Dashboard](https://docs.gl-inet.com/router/en/4/interface_guide/vpn_dashboard_v4.8/) for changes to routing scope or blocking policy.
+
+The experimental adapter supports a single WireGuard rule on `wgclient1` in policy mode with default source and destination, one direct default route, and saved profiles in the same group. Other configurations are rejected. The authenticated control service reads metadata locally. Only profile IDs, names, monitoring eligibility, a configuration digest and status fields reach the browser. The adapter was tested against live read responses. Router writes and automatic switching were tested with fixtures only.
+
+- **Read only** is the default for VPN controls. Start the service described below with `--vpn-writes` to allow reviewed tunnel changes. Use **Review changes → Apply to router**. Switching can interrupt traffic across the network. Refresh after applying and confirm connectivity separately.
+- **Automatic failover** requires the `wg` utility and keepalive intervals from 1 to 60 seconds on both profiles. Orbit checks the configured peer every 15 seconds while the service runs. No handshake or a handshake older than 180 seconds starts a 30, 60 or 120 second recovery window. A fresh handshake resets the timer. A telemetry error pauses the monitor. No internet destination is probed by this monitor.
+- **After a failure** Orbit requests the backup once and checks the saved selection. This does not prove internet connectivity. Use the original profile as primary and apply again to switch back. Select **Manual only** and apply to disarm. Closing the page leaves monitoring running. Stopping or restarting the service clears the plan. Router profile changes can persist. An expired session requires restarting the service and reviewing the plan again.
+
+在 **VPN** 页面核对当前隧道、主备配置、握手状态、断线保护和默认直连路由。离线版仅模拟切换。实时版需要在控制服务上启用写入权限并确认更改。自动切换只执行一次，需手动切回主配置。服务停止后监测结束。隧道断开时，流量可能绕过 VPN 直接上网。
 
 ## Build and test
 
@@ -81,7 +96,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.14.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.15.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -110,7 +125,7 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.14.0-1_all.ipk
+opkg install /tmp/luci-app-orbit_0.15.0-1_all.ipk
 ```
 
 Sign in to LuCI and open **Status → Orbit**. The panel polls every five seconds while open and keeps up to 61 samples per interface and 30 link transitions in browser memory. If the menu is missing, check LuCI menu registration and rpcd permissions.

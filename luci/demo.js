@@ -48,7 +48,8 @@ function showOpenWrt(){
         });
         devices=next;
         const latency={source:'demo',ms:16+Math.cos(t*.42)*2.5+Math.sin(t*2.6)*1.8+(t===18?19:t===42?14:0)};
-        update({latency,deco:sampleDevices(),board:{model:'GL-MT6000',release:{description:'OpenWrt 21.02 · example readings'}},info,net,devices,leases,sqm},t*5000);
+        update({vpn:{tunnel:1,selected:2,profiles:[{id:1,name:'North',monitor:true},{id:2,name:'West',monitor:true}],
+            enabled:false,kill:false,direct:true,health:'Disabled',event:'Manual only',backup:null,delay:60},latency,deco:sampleDevices(),board:{model:'GL-MT6000',release:{description:'OpenWrt 21.02 · example readings'}},info,net,devices,leases,sqm},t*5000);
     }
 }
 

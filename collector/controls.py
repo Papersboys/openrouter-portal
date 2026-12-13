@@ -12,8 +12,10 @@ import stat
 import time
 
 if __package__:
+    from .vpn import Vpn, VpnError
     from .boost import Boost, BoostError, Cake
 else:
+    from vpn import Vpn, VpnError
     from boost import Boost, BoostError, Cake
 
 SOCKET = '/tmp/orbit-control/service.sock'
@@ -142,7 +144,15 @@ class Handler(socketserver.StreamRequestHandler):
             req=json.loads(self.rfile.readline(4096))
             def call(service,method,args):
                 return rpc('call',[self.server.sid,service,method,args])
-            result=dict(state=dispatch(call,req,self.server.boost))
+            if req.get('action') in ('vpn-status','vpn-apply'):
+                try:
+                    result=dict(state=self.server.vpn.handle(req))
+                except VpnError as exc:
+                    result={'error':str(exc)}
+                except Exception:
+                    result={'error':'Check the VPN service and GL.iNet dashboard before retrying.'}
+            else:
+                result=dict(state=dispatch(call,req,self.server.boost))
         except (Denied,BoostError) as exc:
             result=dict(error=str(exc))
         except Exception:
@@ -154,6 +164,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--boost-queues',nargs=2,metavar=('LAN','INGRESS_IFB'),
                         help='Enable priority on existing LAN CAKE diffserv4 queues')
+    parser.add_argument('--vpn-writes',action='store_true',help='Allow reviewed WireGuard profile changes and failover')
     args=parser.parse_args()
     os.umask(0o077)
     folder=os.path.dirname(SOCKET)
@@ -169,7 +180,15 @@ if __name__=='__main__':
             server.sid=login(getpass.getpass('Flint admin password: '))
             print('Orbit controls ready. Stop with Ctrl+C. Restart after router session expiry.')
             try:
-                server.serve_forever()
+                server.vpn=Vpn(lambda service,method,args:rpc('call',[server.sid,service,method,args]),args.vpn_writes)
+                server.timeout=1
+                next_check=0
+                while True:
+                    server.handle_request()
+                    now=time.monotonic()
+                    if now>=next_check:
+                        server.vpn.tick(now)
+                        next_check=now+15
             except KeyboardInterrupt:
                 pass
         finally:

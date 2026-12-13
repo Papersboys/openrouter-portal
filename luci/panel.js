@@ -36,6 +36,7 @@ function orbitSettings({get,choose,probe,url,snapshotLabel,esc,limit}){
                 <div class=row><b>LAN latency</b><span id=localSource></span></div>
                 <p>This is the round trip to each device on your home network. A device can ignore ping and still be online.</p>
                 <button data-page=0>View traffic →</button></section>
+                <section><h3>VPN failover</h3><p>Review WireGuard profiles, tunnel status and fallback behavior.</p><button data-page=11>VPN failover →</button></section>
                 <section><h3>Bandwidth and access</h3><div id=queueStatus></div>
                 <p>Smart Queue Management (SQM) limits traffic on a network interface. For one device, open Devices and choose Manage to set limits or pause internet access.</p>
                 <p>${url?'Boost can remove limits immediately. Priority requires LAN CAKE queues and the Orbit service.':'The bandwidth calculator only previews limits.'}</p>
@@ -142,6 +143,11 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     .top{column-gap:clamp(10px,2vw,34px)}
     @container(max-width:1020px){.top{column-gap:5px}#language{margin-left:5px}}
     @container(max-width:415px){#stamp{max-width:43%;font-size:10px;line-height:1.35}#language{padding:5px 8px;font-size:12px}}
+    .vpnPage .row b{overflow-wrap:anywhere;max-width:100%}.vpnPage select:disabled,.vpnPage button:disabled{opacity:.55;cursor:default}
+    .vpnPage .modeTag{width:fit-content}.vpnPage #vpnReview:not(:empty){padding:14px 18px;margin-top:15px;border:1px solid #827049;background:#151f30;border-radius:14px}
+    .vpnPage #vpnReview .row{margin:7px 0}.vpnPage #vpnReview h3{margin-top:0}
+    #applyVpn,#reviewVpn:not(:disabled){color:#052a25;background:#62ddc6}
+    @container(max-width:425px){.top nav button{font-size:11px;padding:0 1px}}
     #settings{font-size:13px;display:flex;align-items:center;gap:5px;padding:6px 9px}
     #settings svg{height:16px;width:16px;background:none}
     .settingsGrid{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin-top:20px}
@@ -161,7 +167,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     <input hidden placeholder="Search leases by host, IP or MAC" aria-label="Search leases">
     <div id=body></div><div id=tools></div></article>`;
     orbitLanguage(root,!url);
-    const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Inventory','Devices','Network map','Deco'];
+    const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Inventory','Devices','Network map','Deco','Settings','VPN'];
     const events=[], policies=new Map();
     const choose=(i,iface)=>{
         tab=i;if(i===0&&iface)selected=iface;
@@ -170,6 +176,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
         draw();
         if(host.getBoundingClientRect().top<0)host.scrollIntoView({block:'start'});
     };
+    const vpn=vpnView({send,live:!!url,esc});
     const settings=orbitSettings({get,choose,probe,url,snapshotLabel,esc,limit});
     get('#settings').onclick=()=>choose(10);
     const vitals=performancePanel(root,probe,!!url);
@@ -186,13 +193,13 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     function addTab(container,i,primary){
         const b=document.createElement('button');
         b.type='button';
-        if(primary)b.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="1.7"><path d="'+icon[i]+'"/></svg>';
+        if(primary&&icon[i])b.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="1.7"><path d="'+icon[i]+'"/></svg>';
         b.append(primary&&i===5?'Router':labels[i]);
         b.dataset.tab=primary&&i===5?'router':i;
         b.onclick=()=>choose(i);
         get(container).append(b);
     }
-    [8,9,7,0,5].forEach(i=>addTab('.top nav',i,true));
+    [8,9,7,0,11,5].forEach(i=>addTab('.top nav',i,true));
     [5,6,1,2,3,4].forEach(i=>addTab('#routerNav',i,false));
     get('input').oninput=draw;
     const tile = (name,v,sub='') => '<div class=tile><small>'+esc(name)+'</small><strong>'+esc(v)+'</strong>'+esc(sub)+'</div>';
@@ -223,6 +230,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
             return;
         }
         refreshClients=null;
+        if(tab===11)return vpn(body,current.vpn);
         if(tab===10)return settings.draw(body,current);
         if(tab===9){
             lastDeco=current.deco?.captured;

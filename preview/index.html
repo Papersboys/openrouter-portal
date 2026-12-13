@@ -46,6 +46,31 @@ const orbitChinese=new Map(Object.entries({
     'A main Deco outage isolates the entire mesh in this simulation.':'在此模拟中，主 Deco 离线会导致整个 Mesh 网络断开。',
     'No connected Deco remains outside the affected branch.':'受影响的分支之外没有可用的在线节点。',
     'Choose a backup for wireless devices. Wired devices stay disconnected.':'为无线设备选择备用节点。有线设备将保持断开。',
+    'VPN failover':'VPN 故障切换','Review WireGuard profiles, tunnel status and fallback behavior.':'查看 WireGuard 配置、隧道状态和故障切换方式。',
+    'Checking VPN configuration…':'正在读取 VPN 配置…','VPN data unavailable':'暂无 VPN 数据','Refresh':'刷新',
+    'Check the VPN service and GL.iNet dashboard before retrying.':'请先检查 VPN 服务和 GL.iNet 管理面板再重试。',
+    'Readings update when you refresh.':'点击刷新可获取最新状态。','Configuration read back. Check handshake status.':'已回读配置，请检查握手状态。',
+    'Tunnel':'隧道','Selected profile':'已选配置','Handshake':'握手状态','Automatic failover':'自动故障切换','Backup':'备用配置','Recovery window':'恢复等待时间',
+    'VPN kill switch':'VPN 断线保护','Direct default route':'默认直连路由','Manual only':'仅手动切换','Monitoring primary':'正在监测主配置','Monitoring paused':'监测已暂停',
+    'Waiting for recovery':'等待恢复','Switch unconfirmed':'切换尚未确认','Backup selected. Check handshake.':'已选择备用配置，请检查握手。',
+    'No handshake':'尚未握手','Recent handshake':'近期握手成功','Stale handshake':'握手已超时','Configuration changed. Review again.':'配置已变更，请重新核对。',
+    'Traffic may use the internet directly when the tunnel is down.':'隧道断开时，流量可能绕过 VPN 直接访问互联网。',
+    'Check fallback and blocking rules in the GL.iNet VPN Dashboard.':'请在 GL.iNet VPN 面板中查看回退和阻断规则。',
+    'Configure failover':'配置故障切换','WireGuard tunnel':'WireGuard 隧道','Primary profile':'主配置','Backup profile':'备用配置',
+    'Orbit checks every 15 seconds. A missing handshake or one older than 180 seconds starts the recovery window.':'Orbit 每 15 秒检查一次。没有握手记录或上次握手已超过 180 秒时，开始等待恢复。',
+    'One switch only. Return to the primary manually. Monitoring ends when the service stops.':'仅自动切换一次。恢复主配置需要手动操作。服务停止后监测结束。',
+    'Simulate failure':'模拟故障','Review changes':'核对更改','Review simulation':'核对模拟配置',
+    'Read only. Start the control service with --vpn-writes to allow changes.':'当前为只读模式。启动控制服务时添加 --vpn-writes 参数才能更改配置。',
+    'Enable the tunnel in this draft to choose a backup.':'先在草稿中启用隧道，再选择备用配置。',
+    'No automatic switch. Select a different saved profile for failover.':'当前仅手动切换。请选择另一份已保存的配置作为备用。',
+    'The backup must have keepalive enabled. A handshake does not test internet access.':'备用配置必须启用持续保活。握手成功无法确认互联网是否可用。',
+    'Simulated primary failure':'模拟主配置故障','After the recovery window, Orbit requests the backup profile. Connection is not guaranteed.':'等待期结束后，Orbit 将尝试切换到备用配置。连接可能失败。',
+    'No backup selected. The tunnel stays on the failed profile.':'未选择备用配置。隧道将继续使用出现故障的配置。',
+    'Changing this tunnel can interrupt connections for all devices. Existing routing and kill switch settings stay in place.':'更改隧道可能导致所有设备断网。现有路由和断线保护设置保持不变。',
+    'Apply to router':'应用到路由器','Save simulation':'保存模拟配置','Requires one WireGuard rule and one default route.':'需要一条 WireGuard 规则和一条默认路由。',
+    'Unsupported policy. Review the GL.iNet VPN Dashboard.':'暂不支持该策略，请查看 GL.iNet VPN 面板。','Check saved WireGuard profiles.':'请检查已保存的 WireGuard 配置。',
+    'Change unconfirmed. Check the GL.iNet VPN Dashboard.':'更改尚未确认，请检查 GL.iNet VPN 面板。',
+    'VPN changes unavailable or outdated. Refresh first.':'无法更改 VPN 或当前数据已过期，请先刷新。','Choose distinct profiles with keepalive enabled.':'请选择两份不同且启用了持续保活的配置。',
     'Network map':'网络地图','Devices':'设备','Traffic':'流量','Router':'路由器','Primary':'主导航',
     'Sample data':'示例数据','Offline':'离线','WAN snapshot':'外网快照','Router snapshot':'路由器快照',
     'Private snapshot':'本地快照','Snapshot':'快照','Last known':'上次记录','All devices':'所有设备',
@@ -1442,6 +1467,115 @@ function overviewUI({get,esc,mbps,age,history,choose,storageKey}) {
     }
     return {dashboard,mesh};
 }
+// This view receives a narrow profile summary. Credentials stay in the local service.
+function vpnView({send,live,esc}){
+    let draft=null;
+    function mount(body,feed){
+        if(body.querySelector('.vpnPage'))return;
+        const page=document.createElement('div');
+        page.className='vpnPage';
+        body.replaceChildren(page);
+        const get=s=>page.querySelector(s);
+        async function load(request){
+            page.innerHTML='<p role=status>Checking VPN configuration…</p>';
+            try{
+                const state=live?await send(request||{action:'vpn-status'}):draft||feed;
+                if(!state)throw Error('VPN data unavailable');
+                draw(state,!!request);
+            }catch(e){
+                page.innerHTML='<h2>VPN failover</h2><p class=warn role=alert>'+esc(e.message)+'</p><p>Check the VPN service and GL.iNet dashboard before retrying.</p><button>Refresh</button>';
+                get('button').onclick=()=>load();
+            }
+        }
+        function draw(s,saved=false){
+            const caption=p=>'#'+p.id+' · '+esc(p.name||'WireGuard');
+            const profile=id=>'<span translate=no>'+caption(s.profiles.find(p=>p.id===id))+'</span>';
+            const options=s.profiles.map(p=>'<option translate=no value="'+p.id+'">'+caption(p)+'</option>').join('');
+            const tag=live?'Live router':draft?'Simulation':s.captured?'Private snapshot':'Sample data';
+            const status=(name,value)=>'<div class=row><span>'+name+'</span><b>'+value+'</b></div>';
+            page.innerHTML=`<div class=row><h2>VPN failover</h2><b class=modeTag>${tag}</b></div>
+            <p>${live?'Readings update when you refresh.':'Simulation only · No router changes'} ${s.captured&&!draft?' · '+esc(s.captured):''}</p>
+            ${saved?'<p class=good role=status>'+(live?'Configuration read back. Check handshake status.':'Simulation updated')+'</p>':''}
+            <div class=settingsGrid>
+              <section><h3>WireGuard · ${s.tunnel}</h3>
+                ${status('Tunnel',s.enabled?'Enabled':'Disabled')}
+                ${status('Selected profile',profile(s.selected))}
+                ${status('Handshake',s.health+(Number.isFinite(s.age)&&s.age>=0?' · '+s.age+' s':''))}
+                ${status('Automatic failover',s.backup?'Enabled':'Off')}
+                ${s.backup?status('Backup',profile(s.backup))+status('Recovery window',s.delay+' s'):''}
+                <p class=modeTag>${esc(s.event)}</p>
+                ${status('VPN kill switch',s.kill?'Enabled':'Off')}
+                ${status('Direct default route',s.direct?'Enabled':'Disabled')}
+                <p class=warn>${s.direct&&!s.kill?'Traffic may use the internet directly when the tunnel is down.':'Check fallback and blocking rules in the GL.iNet VPN Dashboard.'}</p>
+                <button id=refreshVpn>${live?'Refresh':'Reset simulation'}</button>
+              </section>
+              <section><h3>Configure failover</h3>
+                <label>WireGuard tunnel<select id=vpnEnabled><option value=off>Disabled</option><option value=on>Enabled</option></select></label>
+                <label>Primary profile<select id=vpnPrimary>${options}</select></label>
+                <label>Backup profile<select id=vpnBackup></select></label>
+                <label>Recovery window<select id=vpnDelay><option value=30>30 s</option><option value=60>60 s</option><option value=120>120 s</option></select></label>
+                <p id=vpnHint></p>
+                <p>Orbit checks every 15 seconds. A missing handshake or one older than 180 seconds starts the recovery window.</p>
+                <p>One switch only. Return to the primary manually. Monitoring ends when the service stops.</p>
+                <div class=row><button id=testVpn>Simulate failure</button><button id=reviewVpn>${live?'Review changes':'Review simulation'}</button></div>
+                ${live&&!s.writable?'<p class=warn>Read only. Start the control service with --vpn-writes to allow changes.</p>':''}
+              </section>
+            </div><div id=vpnReview role=status></div>`;
+            const enabled=get('#vpnEnabled'),primary=get('#vpnPrimary'),backup=get('#vpnBackup'),delay=get('#vpnDelay'),review=get('#vpnReview');
+            const active=()=>enabled.value==='on';
+            const plan=()=>({primary:Number(primary.value),backup:active()&&backup.value?Number(backup.value):null,delay:Number(delay.value),enabled:active()});
+            enabled.value=s.enabled?'on':'off';
+            primary.value=String(s.selected);
+            delay.value=String(s.delay);
+            function sync(){
+                review.innerHTML='';
+                backup.disabled=!active();
+                delay.disabled=!active()||!backup.value;
+                get('#testVpn').disabled=!active();
+                get('#reviewVpn').disabled=live&&!s.writable;
+                get('#vpnHint').textContent=!active()?'Enable the tunnel in this draft to choose a backup.':
+                    !backup.value?'No automatic switch. Select a different saved profile for failover.':'The backup must have keepalive enabled. A handshake does not test internet access.';
+            }
+            function rebuild(id){
+                const can=s.profiles.find(p=>p.id===Number(primary.value)).monitor;
+                backup.innerHTML='<option value="">Manual only</option>'+s.profiles.filter(p=>can&&p.monitor&&p.id!==Number(primary.value)).map(p=>'<option translate=no value="'+p.id+'">'+caption(p)+'</option>').join('');
+                backup.value=id?String(id):'';
+                sync();
+            }
+            rebuild(s.backup);
+            primary.onchange=()=>rebuild(null);
+            backup.onchange=delay.onchange=enabled.onchange=sync;
+            get('#refreshVpn').onclick=()=>{draft=null;load()};
+            function preview(test){
+                const p=plan();
+                review.innerHTML='<h3>'+(test?'Simulated primary failure':'Review changes')+'</h3>'+
+                    status('Tunnel',p.enabled?'Enabled':'Disabled')+
+                    status('Primary profile',profile(p.primary))+
+                    status('Backup profile',p.backup?profile(p.backup):'Manual only')+
+                    (p.backup?status('Recovery window',p.delay+' s'):'')+
+                    (test&&p.backup?'<div class="row modeTag">'+profile(p.primary)+' → '+p.delay+' s → '+profile(p.backup)+'</div>':'')+
+                    (test?'<p>'+(p.backup?'After the recovery window, Orbit requests the backup profile. Connection is not guaranteed.':'No backup selected. The tunnel stays on the failed profile.')+'</p>':
+                    '<p class=warn>'+(live?'Changing this tunnel can interrupt connections for all devices. Existing routing and kill switch settings stay in place.':'Simulation only · No router changes')+'</p>')+
+                    (s.direct&&!s.kill?'<p class=warn>Traffic may use the internet directly when the tunnel is down.</p>':'')+
+                    '<div class=row><button id=cancelVpn>Cancel</button>'+(test?'':'<button id=applyVpn>'+(live?'Apply to router':'Save simulation')+'</button>')+'</div>';
+                get('#cancelVpn').onclick=sync;
+                if(!test)get('#applyVpn').onclick=()=>{
+                    if(live){
+                        load({...p,action:'vpn-apply',confirm:true,revision:s.revision,previousBackup:s.backup,previousDelay:s.delay});
+                    }else{
+                        draft={...s,...p,selected:p.primary,health:p.enabled?'Simulated':'Disabled',event:p.backup?'Simulated':'Manual only'};
+                        draw(draft,true);
+                    }
+                };
+                review.scrollIntoView({block:'nearest'});
+            }
+            get('#testVpn').onclick=()=>preview(true);
+            get('#reviewVpn').onclick=()=>preview(false);
+        }
+        load();
+    }
+    return mount;
+}
 // Used by both the offline demo and the authenticated LuCI view.
 function rate(now, before, seconds) {
     if (!Number.isFinite(now) || !Number.isFinite(before) || now < before ||
@@ -1480,6 +1614,7 @@ function orbitSettings({get,choose,probe,url,snapshotLabel,esc,limit}){
                 <div class=row><b>LAN latency</b><span id=localSource></span></div>
                 <p>This is the round trip to each device on your home network. A device can ignore ping and still be online.</p>
                 <button data-page=0>View traffic →</button></section>
+                <section><h3>VPN failover</h3><p>Review WireGuard profiles, tunnel status and fallback behavior.</p><button data-page=11>VPN failover →</button></section>
                 <section><h3>Bandwidth and access</h3><div id=queueStatus></div>
                 <p>Smart Queue Management (SQM) limits traffic on a network interface. For one device, open Devices and choose Manage to set limits or pause internet access.</p>
                 <p>${url?'Boost can remove limits immediately. Priority requires LAN CAKE queues and the Orbit service.':'The bandwidth calculator only previews limits.'}</p>
@@ -1586,6 +1721,11 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     .top{column-gap:clamp(10px,2vw,34px)}
     @container(max-width:1020px){.top{column-gap:5px}#language{margin-left:5px}}
     @container(max-width:415px){#stamp{max-width:43%;font-size:10px;line-height:1.35}#language{padding:5px 8px;font-size:12px}}
+    .vpnPage .row b{overflow-wrap:anywhere;max-width:100%}.vpnPage select:disabled,.vpnPage button:disabled{opacity:.55;cursor:default}
+    .vpnPage .modeTag{width:fit-content}.vpnPage #vpnReview:not(:empty){padding:14px 18px;margin-top:15px;border:1px solid #827049;background:#151f30;border-radius:14px}
+    .vpnPage #vpnReview .row{margin:7px 0}.vpnPage #vpnReview h3{margin-top:0}
+    #applyVpn,#reviewVpn:not(:disabled){color:#052a25;background:#62ddc6}
+    @container(max-width:425px){.top nav button{font-size:11px;padding:0 1px}}
     #settings{font-size:13px;display:flex;align-items:center;gap:5px;padding:6px 9px}
     #settings svg{height:16px;width:16px;background:none}
     .settingsGrid{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin-top:20px}
@@ -1605,7 +1745,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     <input hidden placeholder="Search leases by host, IP or MAC" aria-label="Search leases">
     <div id=body></div><div id=tools></div></article>`;
     orbitLanguage(root,!url);
-    const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Inventory','Devices','Network map','Deco'];
+    const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Inventory','Devices','Network map','Deco','Settings','VPN'];
     const events=[], policies=new Map();
     const choose=(i,iface)=>{
         tab=i;if(i===0&&iface)selected=iface;
@@ -1614,6 +1754,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
         draw();
         if(host.getBoundingClientRect().top<0)host.scrollIntoView({block:'start'});
     };
+    const vpn=vpnView({send,live:!!url,esc});
     const settings=orbitSettings({get,choose,probe,url,snapshotLabel,esc,limit});
     get('#settings').onclick=()=>choose(10);
     const vitals=performancePanel(root,probe,!!url);
@@ -1630,13 +1771,13 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     function addTab(container,i,primary){
         const b=document.createElement('button');
         b.type='button';
-        if(primary)b.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="1.7"><path d="'+icon[i]+'"/></svg>';
+        if(primary&&icon[i])b.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="1.7"><path d="'+icon[i]+'"/></svg>';
         b.append(primary&&i===5?'Router':labels[i]);
         b.dataset.tab=primary&&i===5?'router':i;
         b.onclick=()=>choose(i);
         get(container).append(b);
     }
-    [8,9,7,0,5].forEach(i=>addTab('.top nav',i,true));
+    [8,9,7,0,11,5].forEach(i=>addTab('.top nav',i,true));
     [5,6,1,2,3,4].forEach(i=>addTab('#routerNav',i,false));
     get('input').oninput=draw;
     const tile = (name,v,sub='') => '<div class=tile><small>'+esc(name)+'</small><strong>'+esc(v)+'</strong>'+esc(sub)+'</div>';
@@ -1667,6 +1808,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
             return;
         }
         refreshClients=null;
+        if(tab===11)return vpn(body,current.vpn);
         if(tab===10)return settings.draw(body,current);
         if(tab===9){
             lastDeco=current.deco?.captured;
@@ -1805,7 +1947,8 @@ function showOpenWrt(){
         });
         devices=next;
         const latency={source:'demo',ms:16+Math.cos(t*.42)*2.5+Math.sin(t*2.6)*1.8+(t===18?19:t===42?14:0)};
-        update({latency,deco:sampleDevices(),board:{model:'GL-MT6000',release:{description:'OpenWrt 21.02 · example readings'}},info,net,devices,leases,sqm},t*5000);
+        update({vpn:{tunnel:1,selected:2,profiles:[{id:1,name:'North',monitor:true},{id:2,name:'West',monitor:true}],
+            enabled:false,kill:false,direct:true,health:'Disabled',event:'Manual only',backup:null,delay:60},latency,deco:sampleDevices(),board:{model:'GL-MT6000',release:{description:'OpenWrt 21.02 · example readings'}},info,net,devices,leases,sqm},t*5000);
     }
 }
 

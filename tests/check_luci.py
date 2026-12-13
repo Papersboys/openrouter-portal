@@ -28,7 +28,7 @@ end
 """)
 lua.execute(Path('luci/controller.lua').read_text())
 verify=lua.globals().verify
-for action,folder in [('deco-reboot','orbit-deco'),('inspect','orbit-control')]:
+for action,folder in [('deco-reboot','orbit-deco'),('inspect','orbit-control'),('vpn-status','orbit-control'),('vpn-apply','orbit-control')]:
     path,code,response=verify(action,'root','test-token','POST',True)
     assert path==f'/tmp/{folder}/service.sock' and response.state.accepted
     for user,token,method in [('reader','test-token','POST'),('root','no','POST'),('root','test-token','GET')]:

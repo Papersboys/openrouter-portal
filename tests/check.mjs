@@ -2,14 +2,14 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.14.0-1_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.15.0-1_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 const acl=JSON.parse(extract(files,'usr/share/rpcd/acl.d/luci-app-orbit.json'))['luci-app-orbit'];
 assert.deepEqual(Object.keys(acl),['description','read']);
 assert.deepEqual(acl.read.uci,['sqm']);
 const script=extract(files,'www/luci-static/resources/view/status/orbit.js').toString();
-const panel=read('luci/language.js')+read('luci/performance.js')+read('luci/map.js')+read('luci/deco.js')+read('luci/controls.js')+read('luci/devices.js')+read('luci/overview.js')+read('luci/panel.js');
+const panel=read('luci/language.js')+read('luci/performance.js')+read('luci/map.js')+read('luci/deco.js')+read('luci/controls.js')+read('luci/devices.js')+read('luci/overview.js')+read('luci/vpn.js')+read('luci/panel.js');
 assert(script.includes(panel));
 assert(!script.includes('showOpenWrt'));
 const demo=read('preview/index.html').split('<script>')[1].split('</script>')[0];
@@ -267,3 +267,8 @@ assert.deepEqual(defaults({scope:'active',order:'lanMs'}),{scope:'active',order:
 assert.equal(translate('Reset list defaults'),'恢复列表默认设置');
 assert.equal(translate('Settings'),'设置');
 console.log('Device defaults, invalid stored preferences and Settings translations passed');
+
+assert.equal(extract(files,'usr/share/orbit/vpn.py').toString(),read('collector/vpn.py'));
+assert.equal(translate('VPN failover'),'VPN 故障切换');
+assert.equal(translate('VPN kill switch'),'VPN 断线保护');
+assert.equal(translate('Backup profile'),'备用配置');
