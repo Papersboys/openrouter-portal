@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.19.0-13_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.19.0-14_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 // opkg does not create missing parents when unpacking regular files.
@@ -287,6 +287,7 @@ assert.equal(translate('Settings'),'设置');
 console.log('Device defaults, invalid stored preferences and Settings translations passed');
 
 assert.equal(extract(files,'usr/share/orbit/vpn.py').toString(),read('collector/vpn.py'));
+assert.equal(translate('Online devices'),'在线设备');
 assert.equal(translate('VPN failover'),'VPN 故障切换');
 assert.equal(translate('VPN kill switch'),'VPN 断线保护');
 assert.equal(translate('Backup profile'),'备用配置');

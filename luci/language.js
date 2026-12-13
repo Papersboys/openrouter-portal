@@ -144,7 +144,7 @@ const orbitChinese=new Map(Object.entries({
     'Check the MAC above. Firmware support is experimental.':'请核对上方的 MAC 地址。固件支持仍处于试验阶段。',
     'Reviewing satellite…':'正在核对子节点…','Request accepted. Check the next readings for reconnection.':'请求已接受，请等待数据更新并确认节点重新连接。',
     'Check Deco status before retrying.':'请先检查 Deco 状态再重试。',
-    'All nodes':'全部节点','Simulated devices':'模拟设备','DHCP only':'仅 DHCP','Search devices':'搜索设备',
+    'All nodes':'全部节点','Online devices':'在线设备','Simulated devices':'模拟设备','DHCP only':'仅 DHCP','Search devices':'搜索设备',
     'Search device, room, IP or MAC':'搜索设备、房间、IP 或 MAC 地址','Device status':'设备状态','Order devices':'设备排序',
     'Online':'在线','Moving data':'正在传输','Most traffic':'流量最高','Device name':'设备名称','Mesh node':'Mesh 节点',
     'Connection':'连接方式','Measured traffic at capture':'采样时的实际速率','Device':'设备','Controls':'操作',

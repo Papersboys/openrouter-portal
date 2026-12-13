@@ -242,7 +242,7 @@ const orbitChinese=new Map(Object.entries({
     'Check the MAC above. Firmware support is experimental.':'请核对上方的 MAC 地址。固件支持仍处于试验阶段。',
     'Reviewing satellite…':'正在核对子节点…','Request accepted. Check the next readings for reconnection.':'请求已接受，请等待数据更新并确认节点重新连接。',
     'Check Deco status before retrying.':'请先检查 Deco 状态再重试。',
-    'All nodes':'全部节点','Simulated devices':'模拟设备','DHCP only':'仅 DHCP','Search devices':'搜索设备',
+    'All nodes':'全部节点','Online devices':'在线设备','Simulated devices':'模拟设备','DHCP only':'仅 DHCP','Search devices':'搜索设备',
     'Search device, room, IP or MAC':'搜索设备、房间、IP 或 MAC 地址','Device status':'设备状态','Order devices':'设备排序',
     'Online':'在线','Moving data':'正在传输','Most traffic':'流量最高','Device name':'设备名称','Mesh node':'Mesh 节点',
     'Connection':'连接方式','Measured traffic at capture':'采样时的实际速率','Device':'设备','Controls':'操作',
@@ -1623,14 +1623,16 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     let room=initialRoom,sort=defaults.order||'total',reverse=false,previous='';
     root.innerHTML=`<style>
     :host{display:block;font:14px/1.45 system-ui,sans-serif;color:#edf3ff;--muted:#a1b1c8;--mint:#52e5cf;--violet:#abb1ff}
-    *{box-sizing:border-box}.bar,.links,.filters{display:flex;align-items:center;flex-wrap:wrap;gap:9px}.bar{justify-content:space-between}
+    *{box-sizing:border-box}.bar,.filters{display:flex;align-items:center;flex-wrap:wrap;gap:9px}.bar{justify-content:space-between}
     .actions .deviceVpn{padding:7px 5px;flex:none}.deviceVpn[aria-pressed=true]{background:#16403e;color:#78ebd7}
     .muted,small{color:var(--muted)}small{font-size:12px}h2{margin:0;font-size:23px;letter-spacing:-.7px}
-    .links{margin:18px 0}.links button{flex:1;text-align:left;min-width:108px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .links .nodeMeta{display:block;color:#a8b8d1;font-size:11px;overflow:hidden;text-overflow:ellipsis}
+    .links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr));grid-auto-rows:1fr;gap:9px;margin:18px 0}
+    .links button{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto 1fr auto;min-width:0;text-align:left}
+    .links .nodeTitle,.links .nodeMeta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .links .nodeMeta{color:#a8b8d1;font-size:11px;min-height:1lh}
     .links .mainRoom{box-shadow:inset 0 3px #f0bd68}.mainRoom .nodeMeta{color:#ffda8d}
     .links b{display:block;font-size:21px;margin-top:5px}.links i{display:block;width:100%;height:3px;background:#2a374b;margin-top:8px}
-    .links .nodeSpeed{display:flex;flex-wrap:wrap;gap:2px 6px;font-size:11px;font-variant-numeric:tabular-nums;margin:4px 0}
+    .links .nodeSpeed{display:flex;flex-wrap:wrap;align-content:start;gap:2px 6px;font-size:11px;font-variant-numeric:tabular-nums;margin:4px 0}
     .links em{display:block;height:100%;background:var(--mint)}
     button,select,input{font:inherit;border-radius:10px;padding:10px 12px;border:1px solid #2c3a51;color:inherit;background:#172235;max-width:100%}
     select,button{cursor:pointer}button:hover,button[aria-pressed=true]{background:#123239;color:var(--mint);border-color:#33817d}
@@ -1656,7 +1658,7 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     .foot{color:#95a4bc;margin-top:16px;font-size:12px}.warn{color:#ffd489}
     @media(max-width:760px){.head{display:none}.line{grid-template-columns:1fr 1fr;gap:10px;padding:15px 4px}
     .line .rate:before{content:'↓ Download ';display:block;font-size:12px}.line .tx:before{content:'↑ Upload '}
-    .links{display:grid;grid-template-columns:repeat(2,1fr)}.links button{min-width:0;font-size:13px;padding:8px}.filters input{flex-basis:100%}select{flex:1;min-width:110px}}
+    .links{grid-template-columns:repeat(2,minmax(0,1fr))}.links button{font-size:13px;padding:8px}.filters input{flex-basis:100%}select{flex:1;min-width:110px}}
     @media(max-width:880px){:host(:lang(zh)) .line .rate:before{content:'↓ 下载 '}:host(:lang(zh)) .line .tx:before{content:'↑ 上传 '}}
     </style><div class=bar><h2>Devices</h2><small id=time></small></div>
     <div id=nodes class=links></div>
@@ -1699,8 +1701,15 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
         const meta=options.map(n=>n&&feed?.details?.[n]);
         const nodeKey=JSON.stringify([options,counts,rates,room,meta.map(m=>[m?.model,m?.main])]);
         if(previous!==nodeKey){
-            $('#nodes').innerHTML=feed?.leases?'':options.map((n,i)=>'<button class="'+(meta[i]?.main?'mainRoom':'')+'" type=button aria-pressed="'+(n===room)+'">'+(i?'<span translate=no>'+esc(title(n))+'</span>':'All nodes')+
-                (meta[i]?'<span class=nodeMeta>'+(meta[i].main?'Main Deco · ':'')+esc(meta[i].model||'Deco')+'</span>':'')+'<b>'+counts[i]+'</b>'+nodeSpeed(rates[i])+'<i><em style="width:'+100*counts[i]/Math.max(1,online.length)+'%;background:'+(i?colors[(i-1)%6]:'#52e5cf')+'"></em></i></button>').join('');
+            $('#nodes').innerHTML=feed?.leases?'':options.map((n,i)=>{
+                const info=meta[i];
+                const heading=i?'<span class=nodeTitle translate=no>'+esc(title(n))+'</span>':'<span class=nodeTitle>All nodes</span>';
+                const model=i?(info?.main?'Main Deco · ':'')+esc(info?.model||'Deco'):'Online devices';
+                const share=100*counts[i]/Math.max(1,online.length);
+                return '<button class="'+(info?.main?'mainRoom':'')+'" type=button aria-pressed="'+(n===room)+'">'+
+                    heading+'<span class=nodeMeta>'+model+'</span><b>'+counts[i]+'</b>'+nodeSpeed(rates[i])+
+                    '<i><em style="width:'+share+'%;background:'+(i?colors[(i-1)%6]:'#52e5cf')+'"></em></i></button>';
+            }).join('');
             $('#nodes').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{room=options[i];$('#scope').value='online';render()});
             previous=nodeKey;
         }

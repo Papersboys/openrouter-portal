@@ -20,13 +20,14 @@ The login screen comes from the router package. All dashboard screenshots use th
 
 ## Flint 2 test results
 
-**Experimental build 0.19.0-13** was installed on a GL-MT6000 running GL.iNet firmware 4.8.1 with OpenWrt 21.02-SNAPSHOT. All twelve installed files matched the package checksums.
+**Experimental build 0.19.0-14** was installed on a GL-MT6000 running GL.iNet firmware 4.8.1 with OpenWrt 21.02-SNAPSHOT. All twelve installed files matched the package checksums.
 
 | Feature | Verified on this setup |
 | --- | --- |
 | LuCI access | HTTPS sign-in opened Orbit. Signed-out requests and reuse of the logged-out session returned HTTP 403. |
 | Router data | The dashboard read DHCP leases and refreshed WAN counters every five seconds. The router also returned a ping measurement. |
 | Deco mesh | The on-router service connected to six BE11000 and X60 nodes. Browser checks through a restricted local bridge covered a node ping, a manual refresh in Chinese, and canceling the satellite reboot review. No physical node was restarted. |
+| Device cards | In the Devices view, the summary and six node cards had equal dimensions at each tested width from 320 to 1440 px. Device counts and load bars aligned in English and Chinese. |
 | Scroll position | In the live browser, the device list stayed at the same offset through a five-second poll and a full reload. VPN refresh kept the viewport in place. Reloading restored the selected policy, search text and scroll position. |
 | Saved VPNs | The English and Chinese views listed both saved WireGuard profiles with the correct disabled policies. Browser checks covered filtering, search and opening policy details. Both rules and the default route matched their pre-upgrade values. OpenVPN, duplicate IDs across groups and large catalogs were tested with fixtures. |
 | Device controls | The managed control service restarted independently of Deco. The Chinese device dialogs showed the live access policy, speed caps and per-device VPN action. The VPN configuration stayed unchanged. A second disabled WireGuard policy was saved for one phone. Readback confirmed its device, profile and kill switch, with the original rule and default route unchanged. Activating tunnels and switching traffic were tested with fixtures only. |
@@ -164,7 +165,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.19.0-13_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.19.0-14_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -195,7 +196,7 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.19.0-13_all.ipk
+opkg install /tmp/luci-app-orbit_0.19.0-14_all.ipk
 ```
 
 Open the LuCI HTTPS listener at `/orbit/` or sign in to LuCI and open **Status → Orbit**. On the tested firmware, LuCI used port 8443 for HTTPS. Verify the router certificate before entering credentials.
