@@ -5,6 +5,7 @@ const orbitChinese=new Map(Object.entries({
     'LAN latency':'局域网延迟','LAN latency unavailable':'暂无局域网延迟数据','Simulated LAN ping':'模拟局域网延迟',
     'LAN ping · Mac → device':'局域网延迟 · Mac → 设备','LAN ping · Collector → device':'局域网延迟 · 采集端 → 设备','No reply':'无响应','No IP':'无 IP 地址',
     'LAN latency measures the local path to each device. A device may ignore ping. A dash means no reading. Zero means idle.':'局域网延迟指采集端到各设备的往返时间。设备可能不响应 Ping。短横线表示暂无数据，速率为零表示空闲。',
+    'Client traffic':'客户端流量','* Partial data':'* 部分数据',
     'Network map':'网络地图','Devices':'设备','Traffic':'流量','Router':'路由器','Primary':'主导航',
     'Sample data':'示例数据','Offline':'离线','WAN snapshot':'外网快照','Router snapshot':'路由器快照',
     'Private snapshot':'本地快照','Snapshot':'快照','Last known':'上次记录','All devices':'所有设备',

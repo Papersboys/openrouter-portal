@@ -6,7 +6,7 @@ function meshLoad(feed){
     const online=feed.clients.filter(c=>c.online);
     return [...new Set(feed.nodes)].map((id,i)=>{
         const clients=online.filter(c=>c.node===id);
-        return {id,i,clients,share:clients.length/Math.max(1,online.length)};
+        return {id,i,clients,rates:nodeRates(clients),share:clients.length/Math.max(1,online.length)};
     });
 }
 
@@ -86,7 +86,11 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
     .switch{display:flex;padding:3px;background:#09111d;border:1px solid #27394d;border-radius:10px}
     .sky .switch button{padding:5px 10px;background:none;border:none;font-size:12px;color:#9eb1c9;border-radius:7px}
     .sky .switch button[aria-pressed=true]{background:#1b3541;color:#70efda}
-    .sky .stars{min-height:355px}.stars button svg{transition:filter .2s,scale .2s;width:76px;height:68px}
+    .nodeSpeed{display:flex;gap:3px 9px;flex-wrap:wrap;font:600 13px/1.45 system-ui;font-variant-numeric:tabular-nums}
+    .nodeSpeed span{white-space:nowrap}.nodeSpeed span:last-child{color:#aabbd1}
+    .sky .nodeSpeed{justify-content:center;margin:3px auto 0;width:fit-content;background:#0c1522ed;border-radius:5px;padding:1px 3px}
+    .sky .speedKey{font-size:12px;margin:7px 0 0;color:#b7c8dc}
+    .sky .stars{min-height:426px}.stars button svg{transition:filter .2s,scale .2s;width:76px;height:68px}
     .stars button.hub svg{width:120px;height:76px}.stars button:hover svg{scale:1.09}
     .stars button b{font-size:14px}.stars button small{margin-top:1px}
     .stars button.hub:before{position:absolute;content:"";width:155px;height:66px;border:1px solid #42eedc42;border-radius:100%;top:28px;left:50%;transform:translateX(-50%);box-shadow:0 0 24px #65f2d51f,inset 0 0 22px #65f2d511}
@@ -108,7 +112,7 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
     .focusChart{margin:12px 0 4px}.focusChart output{max-width:100%;white-space:normal;width:max-content}
     .sim{margin:0 0 18px;border-color:#867044}.sim button[aria-pressed=true]{border-color:#67e9cc}
     @container(max-width:860px){.mapGrid{grid-template-columns:1fr}.loadBox{padding:14px;display:grid;grid-template-columns:1fr 1fr}.loadBox>.row,.nodeSummary{grid-column:1/-1}.nodeSummary{margin-top:8px}.sky{padding:12px}.loadBar span span{max-width:65%}}
-    @container(max-width:520px){.mainTitle h2{font-size:24px}.mainTitle .row{width:100%}.mainTitle button{flex:1;justify-content:center;font-size:12px;padding:9px 4px}.sky>.row>b{font-size:12px}.sky .switch button{font-size:11px;padding:5px 7px}.stars button b{font-size:11px}.stars button small{font-size:10px}.stars button svg{width:57px}.stars button.hub svg{width:90px}.stars button.hub:before{width:115px}.sky .stars{min-height:328px}.loadBar{padding:6px;font-size:12px}.loadBar .row{gap:3px}.loadBar span span{max-width:100%;flex-basis:100%}.loadBox>.row{margin-bottom:0}.nodeSummary{grid-row:1; margin:0 0 10px;border:0;border-bottom:1px solid #26384a;padding:0 0 14px}.chartTitle{gap:3px}.sky .status{font-size:11px}}
+    @container(max-width:520px){.mainTitle h2{font-size:24px}.mainTitle .row{width:100%}.mainTitle button{flex:1;justify-content:center;font-size:12px;padding:9px 4px}.sky>.row>b{font-size:12px}.sky .switch button{font-size:11px;padding:5px 7px}.stars button b{font-size:11px}.stars button small{font-size:10px}.stars button svg{width:57px}.stars button.hub svg{width:90px}.stars button.hub:before{width:115px}.sky .stars{min-height:405px}.sky .nodeSpeed{gap:0 4px;font-size:11px}.sky .speedKey{font-size:11px}.loadBar{padding:6px;font-size:12px}.loadBar .row{gap:3px}.loadBar span span{max-width:100%;flex-basis:100%}.loadBox>.row{margin-bottom:0}.nodeSummary{grid-row:1; margin:0 0 10px;border:0;border-bottom:1px solid #26384a;padding:0 0 14px}.chartTitle{gap:3px}.sky .status{font-size:11px}}
     @media(prefers-reduced-motion:reduce){.orbitFlow{animation:none}}`;
     root.append(style);
     function draw(body,data){
@@ -136,7 +140,7 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
         function nodeButton(n){
             const [x,y]=points[n.i];
             const meta=feed.details?.[n.id];
-            return '<button data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'" style="--tone:'+colors[n.i%6]+';left:'+x+'%;top:'+y+'%">'+art(n.i+1,meta?.model?.includes('BE'))+'<b>'+esc(label(n.id))+'</b><small>'+clientCount(n.clients.length)+(signal?' · '+Math.round(n.share*100)+'%':'')+'</small></button>';
+            return '<button data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'" style="--tone:'+colors[n.i%6]+';left:'+x+'%;top:'+y+'%">'+art(n.i+1,meta?.model?.includes('BE'))+'<b>'+esc(label(n.id))+'</b><small>'+clientCount(n.clients.length)+(signal?' · '+Math.round(n.share*100)+'%':'')+'</small>'+nodeSpeed(n.rates,true)+'</button>';
         }
         const model=data.board?.model?.replace(/^GL.iNet /,'')||'Gateway';
         const pencil='<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/></svg>';
@@ -144,13 +148,15 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
             <div class=row><button id=toggleSim aria-expanded="${simulating}"><svg aria-hidden="true" stroke="currentColor" stroke-width="1.8" fill="none" viewBox="0 0 24 24"><path d="M3 7h17l-4-4m5 14H4l4 4M20 7l-4 4M4 17l4-4"/></svg>${simulating?'Exit simulation':'Simulate failover'}</button>
             <button class=primary id=allClients>All devices →</button></div></div><div id=performance></div><div class=sim ${simulating?'':'hidden'}></div>`+(focus?`<div class=mapGrid><div class=sky>
             <div class=row><b>Mesh topology</b><div class=switch><button id=normal aria-pressed="${!signal}">Nodes</button><button id=weight aria-pressed="${signal}">Client load</button></div></div>
-            ${grid?'<div class="tiles mesh">'+nodes.map(n=>'<button data-pick="'+n.i+'"><span class=pod></span>'+esc(label(n.id))+'<small>'+n.clients.length+' devices</small></button>').join('')+'</div>':
+            <div class=speedKey>Client traffic · ↓ Download ↑ Upload · Mbps${partialRates(nodes.map(n=>n.rates))}</div>
+            ${grid?'<div class="tiles mesh">'+nodes.map(n=>'<button data-pick="'+n.i+'"><span class=pod></span>'+esc(label(n.id))+'<small>'+n.clients.length+' devices</small>'+nodeSpeed(n.rates,true)+'</button>').join('')+'</div>':
             '<div class=stars><svg class=orbits viewBox="0 0 1000 500" preserveAspectRatio="none" fill="none" aria-hidden="true">'+lines()+'</svg><button class=hub style="left:50%;top:49%" id=gateway>'+art(0)+'<b>'+esc(model)+'</b><small>Gateway ↗</small></button>'+nodes.map(nodeButton).join('')+'</div>'}
             <small class=status>Logical map · See Deco for reported uplinks${count<online?' · '+(online-count)+' unassigned':''}</small>
             </div><div class=loadBox><div class=row><h3>Client load</h3><small>${online} online</small></div>
             ${nodes.map(n=>'<button class=loadBar data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'" style="--tone:'+colors[n.i%6]+'"><span class=row><span>'+esc(label(n.id))+'</span><b>'+n.clients.length+' · '+Math.round(n.share*100)+'%</b></span><i><em style="width:'+100*n.share+'%"></em></i></button>').join('')}
             <div class=nodeSummary><div class=row><h3>${esc(label(focus.id))}</h3><button id=editRoom aria-label="Edit room label" title="Edit room label" class=editIcon>${pencil}</button></div>
             <small>${esc(feed.details?.[focus.id]?.model||'Deco')}${feed.details?.[focus.id]?.main?' · Main Deco':''}</small>
+            ${nodeSpeed(focus.rates)}
             <div ${editing?'':'hidden'}><label>Room label<input id=roomName maxlength=32 value="${esc(label(focus.id))}"></label>
             <div class=row><button id=saveName>Save label</button><button id=resetName>Reset</button><button id=cancelName>Cancel</button></div></div>
             <small role=status>${esc(notice)}</small>

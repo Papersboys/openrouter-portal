@@ -22,6 +22,7 @@ const orbitChinese=new Map(Object.entries({
     'LAN latency':'局域网延迟','LAN latency unavailable':'暂无局域网延迟数据','Simulated LAN ping':'模拟局域网延迟',
     'LAN ping · Mac → device':'局域网延迟 · Mac → 设备','LAN ping · Collector → device':'局域网延迟 · 采集端 → 设备','No reply':'无响应','No IP':'无 IP 地址',
     'LAN latency measures the local path to each device. A device may ignore ping. A dash means no reading. Zero means idle.':'局域网延迟指采集端到各设备的往返时间。设备可能不响应 Ping。短横线表示暂无数据，速率为零表示空闲。',
+    'Client traffic':'客户端流量','* Partial data':'* 部分数据',
     'Network map':'网络地图','Devices':'设备','Traffic':'流量','Router':'路由器','Primary':'主导航',
     'Sample data':'示例数据','Offline':'离线','WAN snapshot':'外网快照','Router snapshot':'路由器快照',
     'Private snapshot':'本地快照','Snapshot':'快照','Last known':'上次记录','All devices':'所有设备',
@@ -468,7 +469,7 @@ function meshLoad(feed){
     const online=feed.clients.filter(c=>c.online);
     return [...new Set(feed.nodes)].map((id,i)=>{
         const clients=online.filter(c=>c.node===id);
-        return {id,i,clients,share:clients.length/Math.max(1,online.length)};
+        return {id,i,clients,rates:nodeRates(clients),share:clients.length/Math.max(1,online.length)};
     });
 }
 
@@ -548,7 +549,11 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
     .switch{display:flex;padding:3px;background:#09111d;border:1px solid #27394d;border-radius:10px}
     .sky .switch button{padding:5px 10px;background:none;border:none;font-size:12px;color:#9eb1c9;border-radius:7px}
     .sky .switch button[aria-pressed=true]{background:#1b3541;color:#70efda}
-    .sky .stars{min-height:355px}.stars button svg{transition:filter .2s,scale .2s;width:76px;height:68px}
+    .nodeSpeed{display:flex;gap:3px 9px;flex-wrap:wrap;font:600 13px/1.45 system-ui;font-variant-numeric:tabular-nums}
+    .nodeSpeed span{white-space:nowrap}.nodeSpeed span:last-child{color:#aabbd1}
+    .sky .nodeSpeed{justify-content:center;margin:3px auto 0;width:fit-content;background:#0c1522ed;border-radius:5px;padding:1px 3px}
+    .sky .speedKey{font-size:12px;margin:7px 0 0;color:#b7c8dc}
+    .sky .stars{min-height:426px}.stars button svg{transition:filter .2s,scale .2s;width:76px;height:68px}
     .stars button.hub svg{width:120px;height:76px}.stars button:hover svg{scale:1.09}
     .stars button b{font-size:14px}.stars button small{margin-top:1px}
     .stars button.hub:before{position:absolute;content:"";width:155px;height:66px;border:1px solid #42eedc42;border-radius:100%;top:28px;left:50%;transform:translateX(-50%);box-shadow:0 0 24px #65f2d51f,inset 0 0 22px #65f2d511}
@@ -570,7 +575,7 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
     .focusChart{margin:12px 0 4px}.focusChart output{max-width:100%;white-space:normal;width:max-content}
     .sim{margin:0 0 18px;border-color:#867044}.sim button[aria-pressed=true]{border-color:#67e9cc}
     @container(max-width:860px){.mapGrid{grid-template-columns:1fr}.loadBox{padding:14px;display:grid;grid-template-columns:1fr 1fr}.loadBox>.row,.nodeSummary{grid-column:1/-1}.nodeSummary{margin-top:8px}.sky{padding:12px}.loadBar span span{max-width:65%}}
-    @container(max-width:520px){.mainTitle h2{font-size:24px}.mainTitle .row{width:100%}.mainTitle button{flex:1;justify-content:center;font-size:12px;padding:9px 4px}.sky>.row>b{font-size:12px}.sky .switch button{font-size:11px;padding:5px 7px}.stars button b{font-size:11px}.stars button small{font-size:10px}.stars button svg{width:57px}.stars button.hub svg{width:90px}.stars button.hub:before{width:115px}.sky .stars{min-height:328px}.loadBar{padding:6px;font-size:12px}.loadBar .row{gap:3px}.loadBar span span{max-width:100%;flex-basis:100%}.loadBox>.row{margin-bottom:0}.nodeSummary{grid-row:1; margin:0 0 10px;border:0;border-bottom:1px solid #26384a;padding:0 0 14px}.chartTitle{gap:3px}.sky .status{font-size:11px}}
+    @container(max-width:520px){.mainTitle h2{font-size:24px}.mainTitle .row{width:100%}.mainTitle button{flex:1;justify-content:center;font-size:12px;padding:9px 4px}.sky>.row>b{font-size:12px}.sky .switch button{font-size:11px;padding:5px 7px}.stars button b{font-size:11px}.stars button small{font-size:10px}.stars button svg{width:57px}.stars button.hub svg{width:90px}.stars button.hub:before{width:115px}.sky .stars{min-height:405px}.sky .nodeSpeed{gap:0 4px;font-size:11px}.sky .speedKey{font-size:11px}.loadBar{padding:6px;font-size:12px}.loadBar .row{gap:3px}.loadBar span span{max-width:100%;flex-basis:100%}.loadBox>.row{margin-bottom:0}.nodeSummary{grid-row:1; margin:0 0 10px;border:0;border-bottom:1px solid #26384a;padding:0 0 14px}.chartTitle{gap:3px}.sky .status{font-size:11px}}
     @media(prefers-reduced-motion:reduce){.orbitFlow{animation:none}}`;
     root.append(style);
     function draw(body,data){
@@ -598,7 +603,7 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
         function nodeButton(n){
             const [x,y]=points[n.i];
             const meta=feed.details?.[n.id];
-            return '<button data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'" style="--tone:'+colors[n.i%6]+';left:'+x+'%;top:'+y+'%">'+art(n.i+1,meta?.model?.includes('BE'))+'<b>'+esc(label(n.id))+'</b><small>'+clientCount(n.clients.length)+(signal?' · '+Math.round(n.share*100)+'%':'')+'</small></button>';
+            return '<button data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'" style="--tone:'+colors[n.i%6]+';left:'+x+'%;top:'+y+'%">'+art(n.i+1,meta?.model?.includes('BE'))+'<b>'+esc(label(n.id))+'</b><small>'+clientCount(n.clients.length)+(signal?' · '+Math.round(n.share*100)+'%':'')+'</small>'+nodeSpeed(n.rates,true)+'</button>';
         }
         const model=data.board?.model?.replace(/^GL.iNet /,'')||'Gateway';
         const pencil='<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/></svg>';
@@ -606,13 +611,15 @@ function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
             <div class=row><button id=toggleSim aria-expanded="${simulating}"><svg aria-hidden="true" stroke="currentColor" stroke-width="1.8" fill="none" viewBox="0 0 24 24"><path d="M3 7h17l-4-4m5 14H4l4 4M20 7l-4 4M4 17l4-4"/></svg>${simulating?'Exit simulation':'Simulate failover'}</button>
             <button class=primary id=allClients>All devices →</button></div></div><div id=performance></div><div class=sim ${simulating?'':'hidden'}></div>`+(focus?`<div class=mapGrid><div class=sky>
             <div class=row><b>Mesh topology</b><div class=switch><button id=normal aria-pressed="${!signal}">Nodes</button><button id=weight aria-pressed="${signal}">Client load</button></div></div>
-            ${grid?'<div class="tiles mesh">'+nodes.map(n=>'<button data-pick="'+n.i+'"><span class=pod></span>'+esc(label(n.id))+'<small>'+n.clients.length+' devices</small></button>').join('')+'</div>':
+            <div class=speedKey>Client traffic · ↓ Download ↑ Upload · Mbps${partialRates(nodes.map(n=>n.rates))}</div>
+            ${grid?'<div class="tiles mesh">'+nodes.map(n=>'<button data-pick="'+n.i+'"><span class=pod></span>'+esc(label(n.id))+'<small>'+n.clients.length+' devices</small>'+nodeSpeed(n.rates,true)+'</button>').join('')+'</div>':
             '<div class=stars><svg class=orbits viewBox="0 0 1000 500" preserveAspectRatio="none" fill="none" aria-hidden="true">'+lines()+'</svg><button class=hub style="left:50%;top:49%" id=gateway>'+art(0)+'<b>'+esc(model)+'</b><small>Gateway ↗</small></button>'+nodes.map(nodeButton).join('')+'</div>'}
             <small class=status>Logical map · See Deco for reported uplinks${count<online?' · '+(online-count)+' unassigned':''}</small>
             </div><div class=loadBox><div class=row><h3>Client load</h3><small>${online} online</small></div>
             ${nodes.map(n=>'<button class=loadBar data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'" style="--tone:'+colors[n.i%6]+'"><span class=row><span>'+esc(label(n.id))+'</span><b>'+n.clients.length+' · '+Math.round(n.share*100)+'%</b></span><i><em style="width:'+100*n.share+'%"></em></i></button>').join('')}
             <div class=nodeSummary><div class=row><h3>${esc(label(focus.id))}</h3><button id=editRoom aria-label="Edit room label" title="Edit room label" class=editIcon>${pencil}</button></div>
             <small>${esc(feed.details?.[focus.id]?.model||'Deco')}${feed.details?.[focus.id]?.main?' · Main Deco':''}</small>
+            ${nodeSpeed(focus.rates)}
             <div ${editing?'':'hidden'}><label>Room label<input id=roomName maxlength=32 value="${esc(label(focus.id))}"></label>
             <div class=row><button id=saveName>Save label</button><button id=resetName>Reset</button><button id=cancelName>Cancel</button></div></div>
             <small role=status>${esc(notice)}</small>
@@ -770,16 +777,16 @@ function decoManager({root,choose,esc,label,live,send}){
         function units(){
             return '<div class=units>'+nodes.map(n=>{
                 const item=details[n.id]||{};
-                return '<button data-unit="'+n.i+'" aria-pressed="'+(n.id===id)+'"><span class=row><i class=pod></i>'+status(item)+'</span><b>'+esc(label(n.id))+'</b><small>'+esc(item.model||'Deco')+(item.main?' · Main':'')+' · '+clientCount(n.clients.length)+'</small><i class=load><em style="width:'+n.share*100+'%"></em></i></button>';
+                return '<button data-unit="'+n.i+'" aria-pressed="'+(n.id===id)+'"><span class=row><i class=pod></i>'+status(item)+'</span><b>'+esc(label(n.id))+'</b><small>'+esc(item.model||'Deco')+(item.main?' · Main':'')+' · '+clientCount(n.clients.length)+'</small>'+nodeSpeed(n.rates)+'<i class=load><em style="width:'+n.share*100+'%"></em></i></button>';
             }).join('')+'</div>';
         }
         function rates(key){
-            const vals=focus.clients.map(c=>c[key]).filter(Number.isFinite);
-            return vals.length?vals.reduce((a,b)=>a+b,0).toLocaleString()+' KB/s'+(vals.length<focus.clients.length?' (partial)':''):'—';
+            const value=focus.rates[key];
+            return value==='—'?value:value.replace('*','')+' Mbps'+(value.endsWith('*')?' (partial)':'');
         }
         function nodeInfo(){
             const signal=(d.bands||[]).map(b=>band(b)+(d.signal?.[b]!=null?' · level '+d.signal[b]:'')).join(' / ');
-            return '<div class=split>'+units()+'<div class=sheet id=unitInfo><div class=row><h2>'+title+'</h2>'+status(d)+'</div><dl>'+
+            return '<p>Client traffic · ↓ Download ↑ Upload · Mbps'+(partialRates(nodes.map(n=>n.rates)))+'</p><div class=split>'+units()+'<div class=sheet id=unitInfo><div class=row><h2>'+title+'</h2>'+status(d)+'</div><dl>'+
                 pair('Role',d.main?'Main Deco':d.role==='slave'?'Satellite':d.role)+pair('Model / hardware',[d.model,d.hardware].filter(Boolean).join(' · '))+
                 pair('Firmware',d.firmware)+pair('IP address',d.ip)+pair('MAC address',d.mac)+pair('Internet',d.internet)+
                 (d.main?'':pair('Parent',d.parent?label(d.parent):'Unreported')+pair('Uplink',signal||'Unreported'))+
@@ -1095,6 +1102,27 @@ function clientMbps(kiloBytes){
     return rate<0.01?'&lt;0.01':rate.toFixed(2);
 }
 
+// Each client belongs to at most one node. Do not roll satellite traffic into its parent.
+function nodeRates(clients){
+    function total(key){
+        const values=clients.map(c=>c[key]).filter(v=>Number.isFinite(v)&&v>=0);
+        if(!values.length)return '—';
+        const sum=values.reduce((a,b)=>a+b,0);
+        return (sum>0&&sum<1.25?(sum/125).toFixed(3):clientMbps(sum))+
+            (values.length<clients.length?'*':'');
+    }
+    return {down:total('down'),up:total('up')};
+}
+
+function partialRates(rates){
+    return rates.some(r=>r.down.endsWith('*')||r.up.endsWith('*'))?' · * Partial data':'';
+}
+
+function nodeSpeed({down,up},compact=false){
+    return '<span class=nodeSpeed><span style="color:#72e6cd">↓'+down+'</span> <span style="color:#bbaeff">↑'+up+'</span>'+
+        (compact?'':' <span>Mbps</span>')+'</span>';
+}
+
 function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null,policies=new Map()){
     const root=host.attachShadow({mode:'open'});
     const $=selector=>root.querySelector(selector);
@@ -1108,6 +1136,7 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     .muted,small{color:var(--muted)}small{font-size:12px}h2{margin:0;font-size:23px;letter-spacing:-.7px}
     .links{margin:18px 0}.links button{flex:1;text-align:left;min-width:108px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .links b{display:block;font-size:21px;margin-top:5px}.links i{display:block;width:100%;height:3px;background:#2a374b;margin-top:8px}
+    .links .nodeSpeed{display:flex;flex-wrap:wrap;gap:2px 6px;font-size:11px;font-variant-numeric:tabular-nums;margin:4px 0}
     .links em{display:block;height:100%;background:var(--mint)}
     button,select,input{font:inherit;border-radius:10px;padding:10px 12px;border:1px solid #2c3a51;color:inherit;background:#172235;max-width:100%}
     select,button{cursor:pointer}button:hover,button[aria-pressed=true]{background:#123239;color:var(--mint);border-color:#33817d}
@@ -1162,10 +1191,11 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
         $('#time').className=stale?'warn':'';
         const options=['',...new Set(nodes)];
         if(!options.includes(room)||feed?.leases)room='';
-        const counts=options.map(n=>online.filter(c=>!n||c.node===n).length);
-        const nodeKey=JSON.stringify([options,counts,room]);
+        const groups=options.map(n=>online.filter(c=>!n||c.node===n));
+        const counts=groups.map(g=>g.length),rates=groups.map(nodeRates);
+        const nodeKey=JSON.stringify([options,counts,rates,room]);
         if(previous!==nodeKey){
-            $('#nodes').innerHTML=feed?.leases?'':options.map((n,i)=>'<button type=button aria-pressed="'+(n===room)+'">'+(i?esc(title(n)):'All nodes')+'<b>'+counts[i]+'</b><i><em style="width:'+100*counts[i]/Math.max(1,online.length)+'%;background:'+(i?colors[(i-1)%6]:'#52e5cf')+'"></em></i></button>').join('');
+            $('#nodes').innerHTML=feed?.leases?'':options.map((n,i)=>'<button type=button aria-pressed="'+(n===room)+'">'+(i?esc(title(n)):'All nodes')+'<b>'+counts[i]+'</b>'+nodeSpeed(rates[i])+'<i><em style="width:'+100*counts[i]/Math.max(1,online.length)+'%;background:'+(i?colors[(i-1)%6]:'#52e5cf')+'"></em></i></button>').join('');
             $('#nodes').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{room=options[i];$('#scope').value='online';render()});
             previous=nodeKey;
         }
@@ -1184,7 +1214,7 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
             b.textContent=headings[i]+(chosen?((i<2)!==reverse?' ↑':' ↓'):'');
         });
         $('#count').textContent=feed?.leases?rows.length+' leases · Connection status unavailable':rows.length+' shown · '+online.length+' online · '+(clients.length-online.length)+' offline';
-        $('#pathInfo').textContent=!feed?.lanProbe?'LAN latency unavailable':mode==='sample'?'Simulated LAN ping':feed.lanSource==='mac'?'LAN ping · Mac → device':'LAN ping · Collector → device';
+        $('#pathInfo').textContent=(!feed?.lanProbe?'LAN latency unavailable':mode==='sample'?'Simulated LAN ping':feed.lanSource==='mac'?'LAN ping · Mac → device':'LAN ping · Collector → device')+partialRates(rates);
         const peak=Math.max(1,...rows.flatMap(c=>[c.down,c.up]).filter(Number.isFinite));
         function speed(n,up){
             if(!Number.isFinite(n))return '<span class="rate '+(up?'tx':'')+'">—</span>';

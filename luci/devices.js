@@ -6,6 +6,27 @@ function clientMbps(kiloBytes){
     return rate<0.01?'&lt;0.01':rate.toFixed(2);
 }
 
+// Each client belongs to at most one node. Do not roll satellite traffic into its parent.
+function nodeRates(clients){
+    function total(key){
+        const values=clients.map(c=>c[key]).filter(v=>Number.isFinite(v)&&v>=0);
+        if(!values.length)return '—';
+        const sum=values.reduce((a,b)=>a+b,0);
+        return (sum>0&&sum<1.25?(sum/125).toFixed(3):clientMbps(sum))+
+            (values.length<clients.length?'*':'');
+    }
+    return {down:total('down'),up:total('up')};
+}
+
+function partialRates(rates){
+    return rates.some(r=>r.down.endsWith('*')||r.up.endsWith('*'))?' · * Partial data':'';
+}
+
+function nodeSpeed({down,up},compact=false){
+    return '<span class=nodeSpeed><span style="color:#72e6cd">↓'+down+'</span> <span style="color:#bbaeff">↑'+up+'</span>'+
+        (compact?'':' <span>Mbps</span>')+'</span>';
+}
+
 function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null,policies=new Map()){
     const root=host.attachShadow({mode:'open'});
     const $=selector=>root.querySelector(selector);
@@ -19,6 +40,7 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     .muted,small{color:var(--muted)}small{font-size:12px}h2{margin:0;font-size:23px;letter-spacing:-.7px}
     .links{margin:18px 0}.links button{flex:1;text-align:left;min-width:108px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .links b{display:block;font-size:21px;margin-top:5px}.links i{display:block;width:100%;height:3px;background:#2a374b;margin-top:8px}
+    .links .nodeSpeed{display:flex;flex-wrap:wrap;gap:2px 6px;font-size:11px;font-variant-numeric:tabular-nums;margin:4px 0}
     .links em{display:block;height:100%;background:var(--mint)}
     button,select,input{font:inherit;border-radius:10px;padding:10px 12px;border:1px solid #2c3a51;color:inherit;background:#172235;max-width:100%}
     select,button{cursor:pointer}button:hover,button[aria-pressed=true]{background:#123239;color:var(--mint);border-color:#33817d}
@@ -73,10 +95,11 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
         $('#time').className=stale?'warn':'';
         const options=['',...new Set(nodes)];
         if(!options.includes(room)||feed?.leases)room='';
-        const counts=options.map(n=>online.filter(c=>!n||c.node===n).length);
-        const nodeKey=JSON.stringify([options,counts,room]);
+        const groups=options.map(n=>online.filter(c=>!n||c.node===n));
+        const counts=groups.map(g=>g.length),rates=groups.map(nodeRates);
+        const nodeKey=JSON.stringify([options,counts,rates,room]);
         if(previous!==nodeKey){
-            $('#nodes').innerHTML=feed?.leases?'':options.map((n,i)=>'<button type=button aria-pressed="'+(n===room)+'">'+(i?esc(title(n)):'All nodes')+'<b>'+counts[i]+'</b><i><em style="width:'+100*counts[i]/Math.max(1,online.length)+'%;background:'+(i?colors[(i-1)%6]:'#52e5cf')+'"></em></i></button>').join('');
+            $('#nodes').innerHTML=feed?.leases?'':options.map((n,i)=>'<button type=button aria-pressed="'+(n===room)+'">'+(i?esc(title(n)):'All nodes')+'<b>'+counts[i]+'</b>'+nodeSpeed(rates[i])+'<i><em style="width:'+100*counts[i]/Math.max(1,online.length)+'%;background:'+(i?colors[(i-1)%6]:'#52e5cf')+'"></em></i></button>').join('');
             $('#nodes').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{room=options[i];$('#scope').value='online';render()});
             previous=nodeKey;
         }
@@ -95,7 +118,7 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
             b.textContent=headings[i]+(chosen?((i<2)!==reverse?' ↑':' ↓'):'');
         });
         $('#count').textContent=feed?.leases?rows.length+' leases · Connection status unavailable':rows.length+' shown · '+online.length+' online · '+(clients.length-online.length)+' offline';
-        $('#pathInfo').textContent=!feed?.lanProbe?'LAN latency unavailable':mode==='sample'?'Simulated LAN ping':feed.lanSource==='mac'?'LAN ping · Mac → device':'LAN ping · Collector → device';
+        $('#pathInfo').textContent=(!feed?.lanProbe?'LAN latency unavailable':mode==='sample'?'Simulated LAN ping':feed.lanSource==='mac'?'LAN ping · Mac → device':'LAN ping · Collector → device')+partialRates(rates);
         const peak=Math.max(1,...rows.flatMap(c=>[c.down,c.up]).filter(Number.isFinite));
         function speed(n,up){
             if(!Number.isFinite(n))return '<span class="rate '+(up?'tx':'')+'">—</span>';

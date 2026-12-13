@@ -90,16 +90,16 @@ function decoManager({root,choose,esc,label,live,send}){
         function units(){
             return '<div class=units>'+nodes.map(n=>{
                 const item=details[n.id]||{};
-                return '<button data-unit="'+n.i+'" aria-pressed="'+(n.id===id)+'"><span class=row><i class=pod></i>'+status(item)+'</span><b>'+esc(label(n.id))+'</b><small>'+esc(item.model||'Deco')+(item.main?' · Main':'')+' · '+clientCount(n.clients.length)+'</small><i class=load><em style="width:'+n.share*100+'%"></em></i></button>';
+                return '<button data-unit="'+n.i+'" aria-pressed="'+(n.id===id)+'"><span class=row><i class=pod></i>'+status(item)+'</span><b>'+esc(label(n.id))+'</b><small>'+esc(item.model||'Deco')+(item.main?' · Main':'')+' · '+clientCount(n.clients.length)+'</small>'+nodeSpeed(n.rates)+'<i class=load><em style="width:'+n.share*100+'%"></em></i></button>';
             }).join('')+'</div>';
         }
         function rates(key){
-            const vals=focus.clients.map(c=>c[key]).filter(Number.isFinite);
-            return vals.length?vals.reduce((a,b)=>a+b,0).toLocaleString()+' KB/s'+(vals.length<focus.clients.length?' (partial)':''):'—';
+            const value=focus.rates[key];
+            return value==='—'?value:value.replace('*','')+' Mbps'+(value.endsWith('*')?' (partial)':'');
         }
         function nodeInfo(){
             const signal=(d.bands||[]).map(b=>band(b)+(d.signal?.[b]!=null?' · level '+d.signal[b]:'')).join(' / ');
-            return '<div class=split>'+units()+'<div class=sheet id=unitInfo><div class=row><h2>'+title+'</h2>'+status(d)+'</div><dl>'+
+            return '<p>Client traffic · ↓ Download ↑ Upload · Mbps'+(partialRates(nodes.map(n=>n.rates)))+'</p><div class=split>'+units()+'<div class=sheet id=unitInfo><div class=row><h2>'+title+'</h2>'+status(d)+'</div><dl>'+
                 pair('Role',d.main?'Main Deco':d.role==='slave'?'Satellite':d.role)+pair('Model / hardware',[d.model,d.hardware].filter(Boolean).join(' · '))+
                 pair('Firmware',d.firmware)+pair('IP address',d.ip)+pair('MAC address',d.mac)+pair('Internet',d.internet)+
                 (d.main?'':pair('Parent',d.parent?label(d.parent):'Unreported')+pair('Uplink',signal||'Unreported'))+

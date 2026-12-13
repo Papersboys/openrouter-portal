@@ -2,7 +2,7 @@
 
 Orbit is a network dashboard for the GL.iNet Flint 2 (GL-MT6000) and TP-Link Deco mesh systems. Select a room to see which devices use its Deco, how much traffic they’re moving, and which internet links are up.
 
-**Version 0.11 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
+**Version 0.12 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
 
 ## English / 简体中文
 
@@ -33,6 +33,10 @@ Use the pencil beside a room name to edit its label. Orbit saves labels in the c
 
 ## Speed and latency
 
+**Per-Deco traffic** appears on the network map, Deco cards and device filters. Mint ↓ shows download and lavender ↑ shows upload in Mbps. Each node sums the rates of online clients assigned directly to it. Unassigned devices only contribute to the all-devices total. An asterisk marks an incomplete sum, a dash means no readings, and zero means measured idle. These totals describe client traffic at capture time. Backhaul capacity and peak Wi-Fi link speed are separate measurements.
+
+**各 Deco 节点速率**显示该节点直连在线设备的下载和上传总量（Mbps）。星号表示只有部分设备提供了数据，短横线表示暂无数据，零表示采样时没有流量。
+
 On **Network map**, **Devices** or **Traffic**, hover, tap or focus a chart and use the arrow keys to compare download, upload and latency at the same time. Home and End jump to the first and last samples. Escape returns to the latest readings. The live panel resumes after eight seconds of inactivity.
 
 - **Download and upload** show observed throughput in Mbps across active WAN interfaces. Orbit counts each shared network device once. These readings reflect current usage and do not measure maximum line capacity.
@@ -61,7 +65,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.11.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.12.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -90,7 +94,7 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.11.0-1_all.ipk
+opkg install /tmp/luci-app-orbit_0.12.0-1_all.ipk
 ```
 
 Sign in to LuCI and open **Status → Orbit**. The panel polls every five seconds while open and keeps up to 61 samples per interface and 30 link transitions in browser memory. If the menu is missing, check LuCI menu registration and rpcd permissions.

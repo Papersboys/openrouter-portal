@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.11.0-1_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.12.0-1_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 const acl=JSON.parse(extract(files,'usr/share/rpcd/acl.d/luci-app-orbit.json'))['luci-app-orbit'];
@@ -223,3 +223,17 @@ assert.equal(internetStatus({source:'local',ms:1})[0],'Local response only');
 assert.equal(internetStatus({source:'router',timeout:true})[0],'No ping reply');
 assert.deepEqual([49,50,100,null].map(ms=>internetStatus({source:'router',ms})[1]),['low','mid','high','neutral']);
 assert.equal(translate('LAN latency'),'局域网延迟');
+
+const totals=meshLoad({nodes:['A','B','C'],clients:[
+    {node:'A',online:true,down:125,up:1},
+    {node:'A',online:true,down:250,up:null},
+    {node:'A',online:false,down:500,up:500},
+    {node:null,online:true,down:500,up:500},
+    {node:'B',online:true,down:0,up:0}
+]});
+assert.deepEqual(totals.map(n=>n.rates),[
+    {down:'3.00',up:'0.008*'},{down:'0',up:'0'},{down:'—',up:'—'}
+]);
+assert.equal(translate('Client traffic · ↓ Download ↑ Upload · Mbps · * Partial data'),
+    '客户端流量 · ↓ 下载 ↑ 上传 · Mbps · * 部分数据');
+console.log('Per-node speed totals, incomplete data, idle and unassigned clients passed');
