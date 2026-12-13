@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.19.0-7_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.19.0-8_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 // opkg does not create missing parents when unpacking regular files.
@@ -40,8 +40,12 @@ const view=new Function('view','rpc','poll','document','L',script.replace(panel,
    return object==='uci'?Promise.reject(Error('missing package')):Promise.resolve({ok:true});
  }},
  {add:(fn,n)=>{refresh=fn;assert.equal(n,5)}},
- {createElement:()=>({})},{resolveDefault:(p,d)=>p.catch(()=>d)});
-view.render();
+ {createElement:()=>({append(style){this.layout=style.textContent}})},{resolveDefault:(p,d)=>p.catch(()=>d)});
+const fullPage=view.render();
+assert.equal(fullPage.id,'orbit-page');
+assert(fullPage.layout.includes('body > header, body > footer'));
+assert(fullPage.layout.includes('max-width:none'));
+assert(panel.includes("url('status/overview')")&&panel.includes("url('logout')"));
 await refresh();
 assert.equal(calls.length,7);
 assert.deepEqual(calls.at(-2),['uci','get','sqm']);
@@ -187,7 +191,7 @@ assert.equal(received.latency.source,'local');
 assert(Number.isFinite(received.latency.ms));
 
 let toggles,runPoll,measured,requests=0;
-const visibility={createElement:()=>({}),hidden:false};
+const visibility={createElement:()=>({append(){}}),hidden:false};
 const liveView=new Function('view','rpc','poll','document','L','fetch',
     script.replace(panel,'function orbitPanel(host,url,label,send,probe){view.link(probe);return view.accept}'))(
     {extend:x=>x,link:p=>toggles=p,accept:v=>measured=v},
@@ -218,6 +222,8 @@ assert.equal(measured.latency.source,'local');
 console.log('WAN totals, data gaps, latency, jitter and opt-in ping lifecycle passed');
 
 const translate=new Function(panel+';return orbitTranslate')();
+assert.equal(translate('Sign out'),'退出登录');
+assert.equal(translate('Open LuCI'),'打开 LuCI');
 assert.equal(translate('Network map'),'网络地图');
 assert.equal(translate('View 12 clients →'),'查看 12 台客户端 →');
 assert.equal(translate('Simulation · Priority enabled'),'模拟 · 已优先分配带宽');

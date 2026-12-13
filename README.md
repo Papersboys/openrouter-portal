@@ -20,7 +20,7 @@ The login screen comes from the router package. All dashboard screenshots use th
 
 ## Flint 2 test results
 
-**Experimental build 0.19.0-7** was installed on a GL-MT6000 running GL.iNet firmware 4.8.1 with OpenWrt 21.02-SNAPSHOT. All twelve installed files matched the package checksums.
+**Experimental build 0.19.0-8** was installed on a GL-MT6000 running GL.iNet firmware 4.8.1 with OpenWrt 21.02-SNAPSHOT. All twelve installed files matched the package checksums.
 
 | Feature | Verified on this setup |
 | --- | --- |
@@ -37,7 +37,7 @@ Choose **中文** or **English** in the dashboard header. Orbit starts in Simpli
 
 ## Sign in to Orbit / 登录 Orbit
 
-- **Router** — After installing the package, open `https://<router>:<LuCI HTTPS port>/orbit/` on your LAN. Use the existing LuCI username and password. The page posts directly to [LuCI](https://github.com/openwrt/luci/blob/openwrt-21.02/modules/luci-base/luasrc/dispatcher.lua) on the same origin. LuCI handles authentication, errors and logout. Use its menu to sign out. The Orbit form stays disabled on plain HTTP and inside frames.
+- **Router** — After installing the package, open `https://<router>:<LuCI HTTPS port>/orbit/` on your LAN. Use the existing LuCI username and password. The page posts directly to [LuCI](https://github.com/openwrt/luci/blob/openwrt-21.02/modules/luci-base/luasrc/dispatcher.lua) on the same origin. LuCI handles authentication, errors and logout. Orbit uses the full browser window. Choose **Open LuCI** in the header to return to the standard overview, or **Sign out** to end the LuCI session. The Orbit form stays disabled on plain HTTP and inside frames.
 - **Private snapshot** — Open an encrypted export and paste its separate snapshot key. Choose **Lock snapshot** to close the local view. Keep the key apart from the HTML file. Only the new export is encrypted. Earlier files and browser preferences such as edited room labels remain unchanged.
 - **Offline demo** — Choose **Enter demo** to explore sample data without credentials. **Exit demo** returns to the welcome page.
 
@@ -146,7 +146,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.19.0-7_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.19.0-8_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -177,7 +177,7 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.19.0-7_all.ipk
+opkg install /tmp/luci-app-orbit_0.19.0-8_all.ipk
 ```
 
 Open the LuCI HTTPS listener at `/orbit/` or sign in to LuCI and open **Status → Orbit**. On the tested firmware, LuCI used port 8443 for HTTPS. Verify the router certificate before entering credentials.

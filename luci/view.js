@@ -16,6 +16,20 @@ const reads = [
 return view.extend({
     render: function() {
         const host = document.createElement('div');
+        // Keep the theme override in this view's light DOM. LuCI removes it
+        // with the view, leaving native dialogs and the other admin pages intact.
+        host.id='orbit-page';
+        const layout=document.createElement('style');
+        layout.textContent=`
+            html, body { margin:0!important; padding:0!important; background:#080e18!important }
+            body > header, body > footer { display:none!important }
+            body #maincontent, body #view, #orbit-page {
+                margin:0!important; padding:0!important; border:0!important;
+                width:100%!important; max-width:none!important; min-width:0!important;
+                box-sizing:border-box; background:#080e18;
+            }
+        `;
+        host.append(layout);
         async function control(payload) {
             const res=await fetch(L.url('admin','orbit_control'),{
                 method:'POST', credentials:'same-origin', redirect:'error',

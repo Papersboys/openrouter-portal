@@ -119,7 +119,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     #alias{margin-top:6px}.mesh{margin-top:16px}
     :host{color-scheme:dark;--mint:#5ae7ce;--border:#243349}
     article{background:#080e18;border:none;border-radius:0;padding:0 0 18px}
-    article.embedded{padding:0 18px 18px;border-radius:16px}
+    article.embedded{min-height:100vh;min-height:100dvh;padding:0 clamp(12px,2.6vw,48px) max(24px,env(safe-area-inset-bottom))}
     :focus-visible{outline:2px solid #8cead8;outline-offset:3px}
     button{transition:background .15s,border-color .15s}
     .top{display:flex;gap:clamp(22px,5vw,90px);align-items:center;border-bottom:1px solid var(--border);min-height:72px;margin-bottom:25px}
@@ -160,10 +160,33 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     @container(max-width:1180px){.top{flex-wrap:wrap;gap:6px;padding-top:12px}.top nav{order:3;width:100%;justify-content:space-between}.top nav button{min-height:45px}}
     @container(max-width:690px){.settingsGrid{grid-template-columns:1fr}.settingsGrid section{padding:14px}}
     @container(max-width:540px){.top #stamp{order:2;max-width:100%;width:100%;margin:3px 0}.top #language{margin-left:auto}.top #settings,.top #leave{font-size:12px;padding:6px}}
+    .embedded .top{column-gap:clamp(8px,1.2vw,22px)}
+    .sessionLinks{display:flex;gap:7px;align-items:center}
+    .sessionLinks a{display:flex;align-items:center;gap:6px;font-size:13px;padding:6px 10px;white-space:nowrap}
+    .sessionLinks svg{height:16px;width:16px;background:none}
+    @container(max-width:1280px){
+        .embedded .top{flex-wrap:wrap;gap:8px;padding-top:12px}
+        .embedded .top nav{order:3;width:100%;justify-content:space-between}
+        .embedded .top nav button{min-height:46px}
+    }
+    @container(max-width:650px){
+        .embedded .top #stamp{order:2;width:100%;max-width:none;margin:0}
+        .embedded .top #language{margin-left:auto}
+        .embedded .top,.sessionLinks{gap:6px}
+        .sessionLinks a{padding:8px}
+        .sessionLinks span{display:none}
+    }
+    @container(max-width:380px){
+        .embedded #settings{font-size:0;gap:0;padding:8px}
+        .embedded .top nav{gap:2px}
+    }
     </style><article class="${url?'embedded':''}">
     <header class=top><div class=brand><svg aria-hidden="true" viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="12" stroke="#52e5cf" stroke-width="4"/><ellipse cx="18" cy="18" rx="19" ry="6" transform="rotate(-37 18 18)" stroke="#949fff" stroke-width="2"/><circle cx="30" cy="8" r="3" fill="white"/></svg>Orbit</div>
     <nav aria-label="Primary"></nav><small id=stamp></small><button type=button id=language translate=no>中文</button><button id=settings><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h5m4 0h9M3 18h10m4 0h4"/><circle cx="10" cy="6" r="2.5"/><circle cx="15" cy="18" r="2.5"/></svg>Settings</button>
-    ${url?'':'<button type=button id=leave>'+(snapshotLabel?'Lock snapshot':'Exit demo')+'</button>'}</header>
+    ${url?`<div class="sessionLinks">
+        <a href="${esc(url('status/overview'))}" title="Open LuCI" aria-label="Open LuCI"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 4h6v6M20 4 10 14M10 5H4v15h15v-6"/></svg><span>LuCI</span></a>
+        <a href="${esc(url('logout'))}" title="Sign out" aria-label="Sign out"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></svg><span>Sign out</span></a>
+    </div>`:'<button type=button id=leave>'+(snapshotLabel?'Lock snapshot':'Exit demo')+'</button>'}</header>
     <div id=routerHead hidden><h2>Router</h2><p id=board></p><nav id=routerNav aria-label="Router tools"></nav></div>
     <input hidden placeholder="Search leases by host, IP or MAC" aria-label="Search leases">
     <div id=body></div><div id=tools></div></article>`;

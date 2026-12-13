@@ -125,7 +125,7 @@ function boot(snapshot){
         el('secretLabel').textContent=router?t('Router password','路由器密码'):t('Snapshot key','快照密钥');
         el('reveal').setAttribute('aria-label',router?t('Show password','显示密码'):t('Show key','显示密钥'));
         el('action').textContent=router?t('Sign in','登录'):locked?t('Unlock dashboard','解锁面板'):t('Enter demo','进入演示');
-        el('hint').textContent=router?(secure?t('LuCI manages your session. Sign out from the LuCI menu when finished.','登录会话由 LuCI 管理。使用完毕后请从 LuCI 菜单退出。'):t('This connection is not encrypted. Use a trusted HTTPS address before signing in.','当前连接未加密。请通过可信的 HTTPS 地址登录。')):
+        el('hint').textContent=router?(secure?t('LuCI manages your session. Use Sign out in the Orbit header when finished.','登录会话由 LuCI 管理。使用完毕后请在 Orbit 顶部选择“退出登录”。'):t('This connection is not encrypted. Use a trusted HTTPS address before signing in.','当前连接未加密。请通过可信的 HTTPS 地址登录。')):
             locked?t('Use the separate Orbit key file. Your router password is never needed.','请使用单独的 Orbit 密钥文件。无需路由器密码。'):t('No password required. Changes only affect this demo.','无需密码。所有操作仅影响演示。');
         el('native').textContent=t('Open LuCI','打开 LuCI');
         if(el('guest'))el('guest').textContent=t('Explore demo','进入演示');
