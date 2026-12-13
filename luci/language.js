@@ -267,7 +267,7 @@ function orbitLanguage(root,standalone){
     const originals=new WeakMap(),watched=new WeakSet();
     const button=root.querySelector('#language');
     const attrs=['title','placeholder','aria-label'];
-    const skip='style,script,[translate=no],.id>b,.id>[data-trace],.node,.impact,.nodeSummary h3,[data-pick] b,.loadBar span span,.units b,.sheet h2,dialog h2,.radio .ssid';
+    const skip='style,script,[translate=no],.id>b,.id>[data-trace],.node,.impact,.nodeSummary h3,[data-pick] b,.loadBar span span,.units b,.sheet h2,dialog:not(.meshPrompt) h2,.radio .ssid';
     function localize(node,key){
         const current=key?node.getAttribute(key):node.data;
         if(!current)return;

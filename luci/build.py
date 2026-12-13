@@ -49,7 +49,7 @@ def archive(entries):
     return gzip.compress(buf.getvalue(),mtime=0)
 
 control=f"""Package: {name}
-Version: 0.19.0-2
+Version: 0.19.0-3
 Architecture: all
 Depends: luci-base, rpcd-mod-luci
 Maintainer: Papersboys
@@ -58,7 +58,7 @@ Installed-Size: {sum(map(len,files.values()))}
 Description: Orbit devices, traffic and opt-in client controls for LuCI
 """
 ipk=archive({'debian-binary':b'2.0\n','control.tar.gz':archive({'control':control.encode()}),'data.tar.gz':archive(files)})
-dest=base.parent/'work'/f'{name}_0.19.0-2_all.ipk'
+dest=base.parent/'work'/f'{name}_0.19.0-3_all.ipk'
 dest.parent.mkdir(exist_ok=True)
 dest.write_bytes(ipk)
 print(dest.name,len(ipk),hashlib.sha256(ipk).hexdigest())
