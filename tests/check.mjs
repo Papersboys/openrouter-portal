@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.5.0-1_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.6.0-1_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 const acl=JSON.parse(extract(files,'usr/share/rpcd/acl.d/luci-app-orbit.json'))['luci-app-orbit'];
@@ -82,3 +82,46 @@ assert.match(tip.textContent,/Latest.*↓ 4  ↑ 5/);
 svg.onpointerdown({clientX:5});
 assert.match(tip.textContent,/10s before latest.*↓ —  ↑ —/);
 console.log('Client load, failover simulation, chart pointer, touch and keyboard passed');
+
+const lab=read('preview/lab.html');
+assert(lab.includes(read('luci/controls.js')+read('luci/devices.js')));
+new Function(lab.split('<script>')[1].split('</script>')[0]);
+assert.equal(read('preview/index.html'),read('luci/shell.html')
+    .replace('/* panel */',panel).replace('/* boot */',read('luci/demo.js')));
+assert.match(read('luci/shell.html'),/default-src 'none'/);
+
+// Exercise the real dialog handlers across separate device table mounts.
+const policies=new Map();
+async function openExample(){
+    const fields=new Map();
+    const querySelector=selector=>{
+        if(!fields.has(selector))fields.set(selector,{});
+        return fields.get(selector);
+    };
+    const modal={querySelector,querySelectorAll:()=>[],showModal(){}};
+    const button={dataset:{control:0},classList:{toggle(){}},setAttribute(){}};
+    const root={append(){},querySelectorAll:()=>[button]};
+    const controls=new Function('document',panel+';return controlDialog')({
+        createElement:tag=>tag==='dialog'?modal:{}
+    });
+    const bind=controls(root,'snapshot',()=>assert.fail('Offline action sent a request'),
+        String,policies,node=>node==='office'?'Studio':node);
+    bind([{name:'Phone',mac:'sample',online:true,node:'office'}]);
+    await button.onclick();
+    assert.match(modal.innerHTML,/sample · Studio/);
+    return {modal,button,click:id=>querySelector('#'+id).onclick()};
+}
+const first=await openExample();
+first.click('pause');
+assert.match(first.modal.innerHTML,/New · Paused/);
+first.click('back');
+assert.equal(policies.get('sample').blocked,false);
+first.click('pause');
+await first.click('confirm');
+const second=await openExample();
+assert.match(second.modal.innerHTML,/Resume internet/);
+assert.equal(second.button.title,'Paused');
+second.click('pause');
+await second.click('confirm');
+assert.equal(policies.get('sample').blocked,false);
+console.log('Offline builds, room labels, cancel, pause, navigation and resume passed');

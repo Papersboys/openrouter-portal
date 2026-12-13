@@ -44,25 +44,61 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
     .pod:before{content:'';display:block;background:#344562;border:3px solid #dce7f6;border-radius:50%;height:6px}
     .nodeDetails{padding:0 16px 16px;margin-top:16px;border-radius:14px;border:1px solid #304058}
     #alias{margin-top:6px}.mesh{margin-top:16px}
-    </style><article><div class=row><h2>Orbit / OpenWrt</h2><small id=stamp></small></div>
-    <p id=board></p><nav></nav><input hidden placeholder="Search leases by host, IP or MAC" aria-label="Search leases">
+    :host{color-scheme:dark;--mint:#5ae7ce;--border:#243349}
+    article{background:#080e18;border:none;border-radius:0;padding:0 0 18px}
+    article.embedded{padding:0 18px 18px;border-radius:16px}
+    :focus-visible{outline:2px solid #8cead8;outline-offset:3px}
+    button{transition:background .15s,border-color .15s}
+    .top{display:flex;gap:clamp(22px,5vw,90px);align-items:center;border-bottom:1px solid var(--border);min-height:72px;margin-bottom:25px}
+    .brand{display:flex;align-items:center;font-size:23px;letter-spacing:-1px;font-weight:700;gap:10px}
+    .brand svg,nav svg{width:34px;height:34px;background:none}
+    .top nav{margin:0;gap:18px}
+    .top nav button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;display:flex;align-items:center;gap:8px;min-height:72px;padding:0 7px;color:#a6b6ca;font-weight:500}
+    .top nav button[aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
+    .top nav button:hover{color:white}
+    nav svg{width:18px;height:18px}
+    #stamp{margin-left:auto;display:flex;align-items:center;gap:7px;font-weight:500;font-size:12px;color:#b6c6da}
+    #stamp:before{display:block;width:7px;height:7px;border-radius:50%;content:'';background:#ffcd79}
+    .embedded #stamp:before{background:var(--mint)}
+    #board{margin:3px 0;color:#9badc6;font-size:13px}
+    #body{min-width:0}
+    #routerNav{margin:15px 0 20px}
+    [hidden]{display:none!important}
+    @container(max-width:870px){.top{flex-wrap:wrap;gap:0;padding-top:13px;margin-bottom:17px}.top nav{width:100%;order:3;gap:6px;justify-content:space-between}.top nav button{min-height:50px;font-size:13px;padding:0 3px}.brand{font-size:20px}.brand svg{width:28px}.top nav svg{width:16px}.top #stamp{font-size:11px}.top nav button{gap:5px}}
+    @container(max-width:420px){.top nav svg{display:none}.top nav{gap:1px}.top nav button{font-size:12px}#stamp{max-width:65%}}
+    </style><article class="${url?'embedded':''}">
+    <header class=top><div class=brand><svg aria-hidden="true" viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="12" stroke="#52e5cf" stroke-width="4"/><ellipse cx="18" cy="18" rx="19" ry="6" transform="rotate(-37 18 18)" stroke="#949fff" stroke-width="2"/><circle cx="30" cy="8" r="3" fill="white"/></svg>Orbit</div>
+    <nav aria-label="Primary"></nav><small id=stamp></small></header>
+    <div id=routerHead hidden><h2>Router</h2><p id=board></p><nav id=routerNav aria-label="Router tools"></nav></div>
+    <input hidden placeholder="Search leases by host, IP or MAC" aria-label="Search leases">
     <div id=body></div><div id=tools></div></article>`;
     const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Inventory','Devices','Network map'];
-    const events=[];
+    const events=[], policies=new Map();
     const choose=(i,iface)=>{
         tab=i;if(i===0&&iface)selected=iface;
         if(i===7){roomFilter=iface||'';refreshClients=null}
         draw();
+        if(host.getBoundingClientRect().top<0)host.scrollIntoView({block:'start'});
     };
     const map=networkMap({root,esc,choose,history,mbps,live:!!url,storageKey:'orbit.map.'+(url?'live':snapshotLabel?'snapshot':'demo')});
     const overview=overviewUI({get,esc,mbps,age,history,choose,storageKey:'orbit.rooms.'+(url?'live':snapshotLabel?'snapshot':'demo')});
-    [8,7,0,5,6,1,2,3,4].forEach(i=>{
-        const label=labels[i];
-        const b = document.createElement('button');
-        b.type='button'; b.textContent=label;
-        b.dataset.tab=i; b.onclick=()=>choose(i);
-        get('nav').append(b);
-    });
+    const icon=[
+        'M1 12h5l4-9 4 18 4-9h5',null,null,null,null,
+        'M3 12h18v8H3zM6 12 3 4m15 8 3-8M6 16h1m3 0h1',
+        null,'M2 4h14v12H2zM9 16v4m-4 0h8M18 9h4v11h-4z',
+        'M9 3h6v6H9zM2 16h6v5H2zM16 16h6v5h-6zM12 9v4M5 16v-3h14v3'
+    ];
+    function addTab(container,i,primary){
+        const b=document.createElement('button');
+        b.type='button';
+        if(primary)b.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="1.7"><path d="'+icon[i]+'"/></svg>';
+        b.append(primary&&i===5?'Router':labels[i]);
+        b.dataset.tab=primary&&i===5?'router':i;
+        b.onclick=()=>choose(i);
+        get(container).append(b);
+    }
+    [8,7,0,5].forEach(i=>addTab('.top nav',i,true));
+    [5,6,1,2,3,4].forEach(i=>addTab('#routerNav',i,false));
     get('input').oninput=draw;
     const tile = (name,v,sub='') => '<div class=tile><small>'+esc(name)+'</small><strong>'+esc(v)+'</strong>'+esc(sub)+'</div>';
     const table = (columns, rows) => '<div class=scroll><table><thead><tr>'+columns.map(c=>'<th>'+c+'</th>').join('')+
@@ -71,7 +107,9 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
     function draw(){
         const {board,info,net,leases,sqm} = current;
         const body=get('#body');
-        root.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',Number(b.dataset.tab)===tab));
+        const routerTab=tab>0&&tab<7;
+        get('#routerHead').hidden=!routerTab;
+        root.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab==='router'?routerTab:Number(b.dataset.tab)===tab));
         get('input').hidden=tab!==1;
         get('#tools').hidden=tab!==4;
         if(tab===7){
@@ -81,7 +119,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
             if(!refreshClients){
                 const box=document.createElement('div');
                 body.replaceChildren(box);
-                refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample',null,send,roomFilter,map.label);
+                refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample',null,send,roomFilter,map.label,policies);
             }else refreshClients(feed);
             return;
         }
@@ -101,7 +139,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
             const dx=600/Math.max(1,data.length-1);
             const line=(idx,color)=>data.map((r,i)=>i&&r[idx]!=null&&data[i-1][idx]!=null?
                 '<line stroke="'+color+'" stroke-width="2" vector-effect="non-scaling-stroke" x1="'+(dx*(i-1))+'" x2="'+(dx*i)+'" y1="'+(122-118*data[i-1][idx]/peak)+'" y2="'+(122-118*r[idx]/peak)+'"/>':'').join('');
-            body.innerHTML='<div class=links>'+list.map((x,i)=>'<button type=button data-id="'+i+'" aria-pressed="'+(x===item)+'">'+esc(x.interface)+' · '+(x.up?'Up':'Down')+'</button>').join('')+'</div>'+
+            body.innerHTML='<h2>Interface traffic</h2><div class=links>'+list.map((x,i)=>'<button type=button data-id="'+i+'" aria-pressed="'+(x===item)+'">'+esc(x.interface)+' · '+(x.up?'Up':'Down')+'</button>').join('')+'</div>'+
                 '<div class=tiles>'+tile('Receive ↓',mbps(last[0]),'Mbps')+tile('Transmit ↑',mbps(last[1]),'Mbps')+
                 tile('Interface uptime',age(item.uptime),item.l3_device||item.device)+'</div>'+
                 '<p class=row><span><span class=good>Receive</span> / <span class=up>Transmit</span></span><small>Scale '+peak.toFixed(1)+' Mbps</small></p>'+
@@ -158,10 +196,8 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
         get('#board').textContent=[data.board?.model,data.board?.release?.description].filter(Boolean).join(' · ')||'Board information unavailable';
         get('#stamp').textContent=url?'Last check '+new Date().toLocaleTimeString():snapshotLabel||'Sample data · Offline';
         if(tab===8 && get('#roomName') && (root.activeElement===get('#roomName') || get('#roomName').value!==get('#roomName').defaultValue))return;
-        if((tab===8||tab===0) && (get('.inspecting') || root.activeElement?.tagName==='svg'))return;
+        if((tab===8||tab===0) && get('.inspecting'))return;
         if(tab===6 && get('#alias') && root.activeElement===get('#alias'))return;
-        if(tab===8 && get('#roomName') && (root.activeElement===get('#roomName') || get('#roomName').value!==get('#roomName').defaultValue))return;
-        if((tab===8||tab===0) && (get('.inspecting') || root.activeElement?.tagName==='svg'))return;
         if(tab===6 && get('#alias') && get('#alias').value!==get('#alias').defaultValue)return;
         if(tab!==2 || !get('#body input') || JSON.stringify(data.sqm)!==lastQueues)draw();
         lastQueues=JSON.stringify(data.sqm);

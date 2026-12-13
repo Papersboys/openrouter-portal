@@ -1,5 +1,5 @@
 // This table is shared by the static export, the simulator and the LuCI view.
-function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null){
+function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null,policies=new Map()){
     const root=host.attachShadow({mode:'open'});
     const $=selector=>root.querySelector(selector);
     const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -10,7 +10,7 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     :host{display:block;font:14px/1.45 system-ui,sans-serif;color:#edf3ff;--muted:#a1b1c8;--mint:#52e5cf;--violet:#abb1ff}
     *{box-sizing:border-box}.bar,.links,.filters{display:flex;align-items:center;flex-wrap:wrap;gap:9px}.bar{justify-content:space-between}
     .muted,small{color:var(--muted)}small{font-size:12px}h2{margin:0;font-size:23px;letter-spacing:-.7px}
-    .links{margin:18px 0}.links button{flex:1;text-align:left;min-width:108px;white-space:nowrap}
+    .links{margin:18px 0}.links button{flex:1;text-align:left;min-width:108px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .links b{display:block;font-size:21px;margin-top:5px}.links i{display:block;width:100%;height:3px;background:#2a374b;margin-top:8px}
     .links em{display:block;height:100%;background:var(--mint)}
     button,select,input{font:inherit;border-radius:10px;padding:10px 12px;border:1px solid #2c3a51;color:inherit;background:#172235;max-width:100%}
@@ -34,7 +34,7 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     <select id=order aria-label="Order devices"><option value=total>Most traffic</option><option value=down>Download</option><option value=up>Upload</option><option value=name>Device name</option><option value=node>Mesh node</option><option value=band>Connection</option></select></div>
     <div class="bar legend"><span id=count aria-live=polite></span><span>KB/s · Measured traffic at capture</span></div>
     <div class="line head"></div><div id=rows></div><div class=foot id=note></div>`;
-    const bindControls=controlDialog(root,mode,send,esc);
+    const bindControls=controlDialog(root,mode,send,esc,policies,title);
     const keys=['name','node','band','down','up'];
     const headings=['Device','Mesh node','Connection','↓ Download','↑ Upload'];
     keys.forEach((k,i)=>{
@@ -44,7 +44,7 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     });
     $('.head').insertAdjacentHTML('beforeend','<small>Controls</small>');
     const colors=['#6ce1cd','#9fa7ff','#f2ba72','#79c6ff','#ee92bf','#bada79'];
-    const value=(r,k)=>k==='total'?(r.down??0)+(r.up??0):r[k];
+    const value=(r,k)=>k==='node'?(r.node?title(r.node):null):k==='total'?(r.down??0)+(r.up??0):r[k];
     function render(){
         const clients=feed?.clients||[], online=clients.filter(c=>c.online), nodes=feed?.nodes||[];
         const stamp=feed?.captured?new Date(feed.captured*1000).toLocaleString():'';

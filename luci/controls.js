@@ -1,5 +1,5 @@
-function controlDialog(root, mode, send, esc) {
-    const demo = mode!=='live', states=new Map();
+function controlDialog(root, mode, send, esc, states=new Map(), title=node=>node) {
+    const demo = mode!=='live';
     const modal=document.createElement('dialog');
     const style=document.createElement('style');
     style.textContent=`
@@ -7,7 +7,7 @@ function controlDialog(root, mode, send, esc) {
     .manage{padding:7px 10px;font-size:13px}.managed{color:#ffcd88}
     dialog{width:min(450px,94%);box-sizing:border-box;max-height:90vh;overflow:auto;background:#111d2e;color:#edf3ff;border:1px solid #384e6d;border-radius:18px;padding:22px;font:14px/1.5 system-ui;box-shadow:0 24px 90px #0008}
     dialog::backdrop{background:#030916c4;backdrop-filter:blur(5px)}
-    dialog h2{font-size:20px;overflow-wrap:anywhere}dialog h3{font-size:15px;margin:15px 0 8px}dialog p{color:#afbed4;margin:9px 0}
+    dialog h2,dialog small{overflow-wrap:anywhere}dialog h2{font-size:20px}dialog h3{font-size:15px;margin:15px 0 8px}dialog p{color:#afbed4;margin:9px 0}
     dialog .danger{color:#ffbd9c;border-color:#845143}dialog .primary{background:#55e7cf;color:#0a232a;font-weight:650}
     dialog button{padding:8px 12px}dialog button:disabled{opacity:.45;cursor:default}
     dialog .caps{display:grid;grid-template-columns:1fr 1fr;gap:12px}dialog input{margin-top:4px;width:100%;min-width:0;box-sizing:border-box}
@@ -28,7 +28,7 @@ function controlDialog(root, mode, send, esc) {
     modal.oncancel=e=>{if(busy)e.preventDefault()};
     async function open(c){
         const id=identity(c);
-        const heading='<div class=bar><h2>'+esc(c.name)+'</h2><button type=button id=close>Close</button></div><small>'+esc([c.ip,c.mac,c.node].filter(Boolean).join(' · '))+'</small>'+
+        const heading='<div class=bar><h2>'+esc(c.name)+'</h2><button type=button id=close>Close</button></div><small>'+esc([c.ip,c.mac,c.node && title(c.node)].filter(Boolean).join(' · '))+'</small>'+
             (demo?'<p class=warn>Simulation only · No router changes</p>':'');
         function content(html){
             modal.innerHTML=heading+html;

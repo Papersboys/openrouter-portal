@@ -40,7 +40,9 @@ References: [TP-Link Deco web controls](https://community.tp-link.com/en/home/kb
 
 ## Interactive preview
 
-Open preview/index.html directly. The single-file preview has no external dependencies. All associations, traffic and incidents are illustrative.
+Open `preview/index.html` directly for the dashboard. It runs offline with synthetic measurements and the same UI as the LuCI package. Choose a Deco, open its clients, then choose Manage to try speed limits or pause and resume internet access. Simulated changes persist across tabs until reload. Room labels are stored in this browser.
+
+Open `preview/lab.html` for the separate incident replay and path tracing experiments. The following examples use that lab.
 
 - [NetAlertX network tree](https://docs.netalertx.com/NETWORK_TREE/) inspired the highlighted parent path. Try Devices → Phone 5-2. Live mode must distinguish a configured parent from a measured route.
 - [Uptime Kuma heartbeat bar](https://github.com/louislam/uptime-kuma/blob/master/src/components/HeartbeatBar.vue) inspired the one-minute status blocks. In Activity, compare the two sample incidents. Future collectors must represent missing checks separately from failure.
@@ -50,7 +52,7 @@ These projects informed the interaction design. None needs to run on the router.
 
 ## OpenWrt panel and experimental LuCI package
 
-Run `python3 luci/build.py` followed by `node tests/check.mjs` from the repository root. The builder syncs the OpenWrt tab in preview/index.html and creates work/luci-app-orbit_0.5.0-1_all.ipk. The standalone preview uses examples. The package contains the Orbit status panel, menu, read ACL, authenticated control endpoint and optional Python services. It excludes the simulator and all private inventory. No credentials are needed to build it.
+Run `python3 luci/build.py` followed by `node tests/check.mjs` from the repository root. Run `python3 -m unittest discover -s tests` for the collector and policy tests. The builder generates both previews and `work/luci-app-orbit_0.6.0-1_all.ipk`. The standalone preview uses examples. The package contains the Orbit status panel, menu, read ACL, authenticated control endpoint and optional Python services. It includes failover simulation and excludes demo data, the incident lab and private inventory. No credentials are needed to build it.
 
 The target is LuCI on OpenWrt 21.02 with luci-base, rpcd-mod-luci and a modern browser. Status → Orbit polls system, netifd, device counters, IPv4 leases and optional SQM configuration every five seconds while open. History stays in browser memory for up to 61 samples per interface. Counter resets, missing data and long gaps are shown as gaps. The calculator makes no changes. Tools opens existing LuCI pages, which may require additional privileges. No SSH service, cloud account or background monitor is added.
 
@@ -96,7 +98,9 @@ Only restrictions on a different online client with a matching IP, unique MAC an
 Validation used real read-only GL.iNet data and simulated changes, including stale-state rejection and failed readback. Installation, loopback login, firmware writes and enforcement remain unverified. See [GL.iNet client controls](https://docs.gl-inet.com/router/en/4/interface_guide/clients/) and [network acceleration limitations](https://docs.gl-inet.com/router/en/4/interface_guide/network_acceleration/).
 
 
-## Network map · 0.5
+## Dashboard · 0.6
+
+Network map, Devices and Traffic open directly from the primary navigation. Router groups Overview, Inventory, Leases, SQM, Health and Tools. At phone widths the device table becomes a list of cards.
 
 The LuCI panel opens on Network map. The collector supplies logical Deco membership, node models and observed client associations. The map never infers the backhaul medium from the router's LAN classification. The load bars use the fraction of all online clients on a node, not CPU or bandwidth utilization. Missing associations remain unassigned.
 

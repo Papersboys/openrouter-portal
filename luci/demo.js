@@ -1,18 +1,23 @@
+const names=['Flint 2','Living room','Office','Upstairs','Kitchen','Garage','Bedroom','Eero Home'];
+const counts=[61,14,12,10,8,6,11];
+const series=(seed,k)=>Array.from({length:60},(_,i)=>Math.round(k*(.56+.15*Math.sin(i/3+seed)+.2*Math.sin(i*.68+seed)+.13*Math.cos(i*7.3+seed)+.13*Math.sin(i*37))))
+function client(i,j){return ['Laptop','Phone','Watch','Speaker','TV','Tablet'][j%6]+' '+i+'-'+(j+1)}
 function sampleDevices(){
     const clients=[];
     for(let i=1;i<=6;i++)for(let j=0;j<counts[i];j++){
         clients.push({i,j,name:client(i,j),node:names[i],ip:'192.0.2.'+(clients.length+1),online:true,
             band:['band2_4','band5','band6'][j%3],down:j%3===0?i*51+j:0,up:j%3===0?i*3+j:0});
     }
-    return {clients,nodes:names.slice(1,7)};
+    const nodes=names.slice(1,7);
+    const details=Object.fromEntries(nodes.map((n,i)=>[n,{model:i<3?'BE11000':'X60',main:i===0}]));
+    return {clients,nodes,details};
 }
 function showOpenWrt(){
-    const host=document.createElement('div');
-    $('section').replaceChildren(host);
+    const host=document.getElementById('host');
     const update=orbitPanel(host,null);
     const net={interface:['wan','secondwan','wwan','lan'].map((name,i)=>({
-        interface:name,up:!(i===0&&out),l3_device:['eth1','lan1','wlan0','br-lan'][i],
-        proto:i===3?'static':'dhcp',uptime:i===0&&out?0:8000+i*1200,
+        interface:name,up:true,l3_device:['eth1','lan1','wlan0','br-lan'][i],
+        proto:i===3?'static':'dhcp',uptime:8000+i*1200,
         'ipv4-address':[{address:'192.0.2.'+(i+10)}],
         route:i===3?[]:[{target:'0.0.0.0',mask:0,nexthop:'192.0.2.1'}],
         'dns-server':['192.0.2.2']
@@ -33,3 +38,5 @@ function showOpenWrt(){
         update({deco:sampleDevices(),board:{model:'GL-MT6000',release:{description:'OpenWrt 21.02 · example readings'}},info,net,devices,leases,sqm},t*5000);
     }
 }
+
+showOpenWrt();
