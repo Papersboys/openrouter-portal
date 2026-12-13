@@ -2,9 +2,17 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.18.0-1_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.18.0-2_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
+// opkg does not create missing parents when unpacking regular files.
+const members=execFileSync('tar',['-tzf','-'],{input:files,encoding:'utf8'}).trim().split('\n');
+const dirs=new Set(['./']);
+for(const member of members){
+    const path=member.replace(/\/$/,'');
+    assert(dirs.has(path.slice(0,path.lastIndexOf('/')+1)), 'Archive lacks a parent for '+member);
+    if(member.endsWith('/'))dirs.add(member);
+}
 const acl=JSON.parse(extract(files,'usr/share/rpcd/acl.d/luci-app-orbit.json'))['luci-app-orbit'];
 assert.deepEqual(Object.keys(acl),['description','read']);
 assert.deepEqual(acl.read.uci,['sqm']);

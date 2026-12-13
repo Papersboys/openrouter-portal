@@ -31,6 +31,13 @@ files={'www/orbit/index.html':router_login().encode(),
 def archive(entries):
     buf=io.BytesIO()
     with tarfile.open(fileobj=buf,mode='w',format=tarfile.GNU_FORMAT) as tar:
+        # opkg extracts entries in order and requires explicit parent directories.
+        directories = {parent for path in entries for parent in Path(path).parents if parent != Path('.')}
+        for parent in sorted(directories):
+            directory = tarfile.TarInfo('./' + parent.as_posix())
+            directory.type = tarfile.DIRTYPE
+            directory.mode = 0o755
+            tar.addfile(directory)
         for path,data in entries.items():
             entry=tarfile.TarInfo('./'+path)
             entry.size=len(data)
@@ -38,7 +45,7 @@ def archive(entries):
     return gzip.compress(buf.getvalue(),mtime=0)
 
 control=f"""Package: {name}
-Version: 0.18.0-1
+Version: 0.18.0-2
 Architecture: all
 Depends: luci-base, rpcd-mod-luci
 Maintainer: Papersboys
@@ -47,7 +54,7 @@ Installed-Size: {sum(map(len,files.values()))}
 Description: Orbit devices, traffic and opt-in client controls for LuCI
 """
 ipk=archive({'debian-binary':b'2.0\n','control.tar.gz':archive({'control':control.encode()}),'data.tar.gz':archive(files)})
-dest=base.parent/'work'/f'{name}_0.18.0-1_all.ipk'
+dest=base.parent/'work'/f'{name}_0.18.0-2_all.ipk'
 dest.parent.mkdir(exist_ok=True)
 dest.write_bytes(ipk)
 print(dest.name,len(ipk),hashlib.sha256(ipk).hexdigest())

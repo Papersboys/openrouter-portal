@@ -2,7 +2,7 @@
 
 Orbit is a network dashboard for the GL.iNet Flint 2 (GL-MT6000) and TP-Link Deco mesh systems. Select a room to see which devices use its Deco, how much traffic they’re moving, and which internet links are up.
 
-**Version 0.18 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
+**Version 0.18 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. The base package was installed on a GL-MT6000 with firmware 4.8.1. HTTPS sign-in, live WAN polling, DHCP reads, the latency probe and logout were tested. The browser test used a temporary read-only bridge and a single Deco capture. Continuous collection and enforcement of device policies remain unverified on this router.
 
 ## English / 简体中文
 
@@ -121,7 +121,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.18.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.18.0-2_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -152,10 +152,14 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.18.0-1_all.ipk
+opkg install /tmp/luci-app-orbit_0.18.0-2_all.ipk
 ```
 
-Sign in to LuCI and open **Status → Orbit**. The panel polls every five seconds while open and keeps up to 61 samples per interface and 30 link transitions in browser memory. If the menu is missing, check LuCI menu registration and rpcd permissions.
+Open the LuCI HTTPS listener at `/orbit/` or sign in to LuCI and open **Status → Orbit**. On the tested firmware, LuCI used port 8443 for HTTPS. Verify the router certificate before entering credentials.
+
+If upgrading from 0.18.0-1, install 0.18.0-2 even if the earlier package appears in `opkg list-installed`. The earlier archive could omit files on first install because the package manager expects parent directories. Check that `/www/orbit/index.html` and `/usr/share/orbit/deco.py` exist after installation.
+
+The panel polls every five seconds while open and keeps up to 61 samples per interface and 30 link transitions in browser memory. If the menu is missing, check LuCI menu registration and rpcd permissions.
 
 Start with the base panel. It can show interface traffic and DHCP leases without either Python service. Installation does not start the services or install their Python dependencies.
 
@@ -165,6 +169,23 @@ The [collector](collector/deco.py) targets Python 3.11+, [tplink-deco-api 1.2.2]
 
 ```sh
 python3 /usr/share/orbit/deco.py MAIN_DECO_IP --certificate /path/to/verified-deco.pem --repeat
+```
+
+On firmware with only Python 3.9 in the package feed, run the collector on a trusted LAN computer with the required dependencies instead. The following example sends a single capture to the router over SSH. Set `ROUTER` to the verified LAN hostname or IP address. The snapshot lives in memory on the router and disappears on reboot. Repeat the capture to refresh it.
+
+```sh
+(
+    set -eu
+    umask 077
+    tmpdir=$(mktemp -d)
+    trap 'rm -f "$tmpdir/mesh.json" && rmdir "$tmpdir"' EXIT
+    python3 collector/deco.py MAIN_DECO_IP --certificate /path/to/verified-deco.pem --output "$tmpdir/mesh.json"
+    ssh "root@${ROUTER:?Set ROUTER first}" 'set -e
+        umask 077
+        tmp=$(mktemp /tmp/orbit-data.XXXXXX)
+        cat > "$tmp"
+        mv "$tmp" /tmp/orbit-clients.json' < "$tmpdir/mesh.json"
+)
 ```
 
 Enter the Deco owner password at the prompt. Omit `--repeat` for a single capture. Each successful sweep replaces `/tmp/orbit-clients.json` atomically. Repeat mode waits 60 seconds between sweeps.
