@@ -57,7 +57,7 @@ def local_call(service, method, args, *, vpn_writes=False):
         ('vpn-client', 'get_tunnel'), ('wg-client', 'get_config_list'),
     }
     if vpn_writes:
-        allowed.add(('vpn-client', 'set_tunnel'))
+        allowed.update({('vpn-client', 'set_tunnel'), ('vpn-client', 'add_tunnel')})
     if (service, method) not in allowed:
         raise Denied('Unknown action.')
     return rpc('call', ['', service, method, args], local=True)
@@ -184,7 +184,7 @@ class Handler(socketserver.StreamRequestHandler):
         try:
             req=json.loads(self.rfile.readline(4096))
             call=self.server.call
-            if req.get('action') in ('vpn-status','vpn-apply','vpn-device'):
+            if req.get('action') in ('vpn-status','vpn-apply','vpn-device','vpn-create'):
                 try:
                     result=dict(state=self.server.vpn.handle(req))
                 except VpnError as exc:

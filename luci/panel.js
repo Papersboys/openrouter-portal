@@ -146,6 +146,18 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     .vpnPage .row b{overflow-wrap:anywhere;max-width:100%}.vpnPage select:disabled,.vpnPage button:disabled{opacity:.55;cursor:default}
     .vpnPage .modeTag{width:fit-content}.vpnPage #vpnReview:not(:empty){padding:14px 18px;margin-top:15px;border:1px solid #827049;background:#151f30;border-radius:14px}
     .vpnPage #vpnReview .row{margin:7px 0}.vpnPage #vpnReview h3{margin-top:0}
+    .policyPicker{display:grid;gap:6px;margin:14px 0;max-width:100%;min-width:0}
+    .policyPicker select,.policyPicker input{min-width:0;width:100%;color:inherit;background:#172639;border:1px solid #394e68;border-radius:9px;font:inherit;padding:11px}
+    #reviewPolicy,#createPolicy{color:#052a25;background:#62ddc6}
+    .vpnProfiles{margin:14px 0;padding:0;border:0;min-width:0}
+    .vpnProfiles legend{padding:0;margin-bottom:7px}
+    .vpnProfiles>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:9px}
+    .vpnPage .vpnProfiles label{margin:0;display:flex;align-items:center;gap:10px;padding:13px;border:1px solid #334861;border-radius:12px;background:#142237;cursor:pointer;min-width:0}
+    .vpnProfiles label:has(:checked){border-color:#55dbc5;background:#123337;color:var(--mint)}
+    .vpnProfiles label:focus-within{outline:2px solid var(--mint);outline-offset:2px}
+    .vpnPage .vpnProfiles input{width:16px;height:16px;flex:none;margin:0;padding:0;accent-color:var(--mint);cursor:pointer}
+    .vpnProfiles b,.vpnProfiles small{display:block;overflow-wrap:anywhere}
+    .vpnProfiles small{font-size:12px;margin-top:3px}
     #applyVpn,#reviewVpn:not(:disabled){color:#052a25;background:#62ddc6}
     @container(max-width:425px){.top nav button{font-size:11px;padding:0 1px}}
     #leave,#settings{font-size:13px;display:flex;align-items:center;gap:5px;padding:6px 9px}

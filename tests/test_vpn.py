@@ -26,7 +26,7 @@ class Failover(unittest.TestCase):
         if 'from' in args and not getattr(self,'ignore_scope',False):
             self.rule['from']=args['from']
         if 'enabled' in args:self.rule['enabled']=args['enabled']
-        if 'via' in args:self.rule['via'].update(args['via'])
+        if 'via' in args and not getattr(self,'ignore_profile',False):self.rule['via'].update(args['via'])
 
     def request(self):
         return dict(action='vpn-apply',revision=self.service.read()['revision'],primary=2,backup=1,
@@ -108,3 +108,108 @@ class Failover(unittest.TestCase):
         after=self.service.read()
         self.assertEqual(after['selected'],1)
         self.assertEqual(before['members'],after['members'])
+
+    def test_first_device_can_choose_a_saved_profile_before_enable(self):
+        first = dict(self.device_request(1), profile=1)
+        state = self.service.handle(first)
+        self.assertEqual(self.updates, [
+            {'tunnel_id':10, 'from':{'type':'mac','mac_list':[first['mac']]},
+             'via':{'type':'wireguard','group_id':1,'peer_id':1}},
+            {'tunnel_id':10, 'enabled':True}])
+        self.assertEqual(state['selected'], 1)
+        for attempt in [self.device_request(2), self.device_request(1, False)]:
+            with self.assertRaises(VpnError):
+                self.service.handle(dict(attempt, profile=2))
+        self.assertEqual(len(self.updates), 2)
+        self.assertEqual(self.service.handle(dict(self.device_request(2), profile=1))['selected'], 1)
+
+    def test_reject_unknown_or_unconfirmed_device_profile(self):
+        for profile in (False, '1', 999, None):
+            with self.assertRaises(VpnError):
+                self.service.handle(dict(self.device_request(1), profile=profile))
+        self.assertEqual(self.updates, [])
+        self.ignore_profile=True
+        with self.assertRaisesRegex(VpnError, 'unconfirmed'):
+            self.service.handle(dict(self.device_request(1), profile=1))
+        self.assertEqual(len(self.updates), 1)
+        self.assertFalse(self.rule['enabled'])
+
+    def test_unassigned_interface_only_valid_for_stopped_wireguard(self):
+        self.rule['via']['via']=''
+        state=self.service.read()
+        self.assertEqual(len(state['profiles']), 2)
+        self.assertEqual(state['health'], 'Disabled')
+        self.rule['enabled']=True
+        with self.assertRaises(VpnError):
+            self.service.read()
+        self.rule['enabled']=False
+        self.rule['via']['type']='openvpn'
+        with self.assertRaises(VpnError):
+            self.service.read()
+        self.assertEqual(self.updates, [])
+
+
+class PolicyCreation(unittest.TestCase):
+    def setUp(self):
+        self.source = Failover()
+        self.source.setUp()
+        self.first = self.source.rule
+        self.first.update(name='Primary', **{'from':{'type':'mac','mac_list':['02:00:00:00:00:01']}})
+        self.first['via']['via']=''
+        self.rules=[self.first]
+        self.writes=[]
+        self.ignore=False
+        self.service=Vpn(self.call,True,lambda *_:0)
+
+    def call(self,service,method,args):
+        if method=='get_tunnel':
+            return dict(self.source.call(service,method,args),tunnels=self.rules)
+        if method=='add_tunnel':
+            self.writes.append(args)
+            if not self.ignore:
+                added=dict(args,tunnel_id=20,via=dict(args['via'],via=''))
+                self.rules.append(added)
+            return {}
+        if method=='set_tunnel':
+            self.writes.append(args)
+            rule=next(r for r in self.rules if r['tunnel_id']==args['tunnel_id'])
+            rule.update(args)
+            rule['via']['via']='wgclient2' if rule['enabled'] else ''
+            return {}
+        return self.source.call(service,method,args)
+
+    def request(self):
+        return dict(action='vpn-create',confirm=True,enabled=False,tunnel=10,profile=1,name='Phone-West',
+                    mac='02:00:00:00:00:01',ip='192.0.2.1',previousDelay=60,previousBackup=None,
+                    revision=self.service.read()['revision'])
+
+    def test_create_preserves_old_and_enable_only_new(self):
+        old=json.dumps(self.first,sort_keys=True)
+        state=self.service.handle(self.request())
+        self.assertEqual((state['tunnel'],state['selected'],state['enabled']),(20,1,False))
+        self.assertEqual(state['members'],self.first['from']['mac_list'])
+        self.assertEqual(len(self.writes),1)
+        self.assertIs(self.writes[0]['enabled'],False)
+        self.assertIs(self.writes[0]['killswitch'],True)
+        self.assertFalse(self.first['killswitch'])
+        with self.assertRaises(VpnError):
+            self.service.handle(self.request())
+        self.assertEqual(len(self.writes),1)
+        request=dict(self.request(),action='vpn-device',include=True,tunnel=20)
+        self.assertTrue(self.service.handle(request)['enabled'])
+        self.assertEqual(self.writes[1],{'tunnel_id':20,'enabled':True})
+        self.assertEqual(old,json.dumps(self.first,sort_keys=True))
+        with self.assertRaisesRegex(VpnError,'Another active policy'):
+            self.service.handle(dict(self.request(),action='vpn-device',profile=2,include=True))
+        self.assertEqual(len(self.writes),2)
+
+    def test_fail_closed_and_no_retry(self):
+        for edit in [dict(enabled=True),dict(profile=3),dict(confirm=False),dict(name='Primary'),
+                     dict(ip='192.0.2.2'),dict(name='<script>'),dict(revision='old')]:
+            with self.assertRaises(VpnError):
+                self.service.handle(dict(self.request(),**edit))
+        self.assertEqual(self.writes,[])
+        self.ignore=True
+        with self.assertRaisesRegex(VpnError,'unconfirmed'):
+            self.service.handle(self.request())
+        self.assertEqual(len(self.writes),1)

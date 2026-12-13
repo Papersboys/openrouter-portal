@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.19.0-8_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.19.0-11_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 // opkg does not create missing parents when unpacking regular files.
@@ -453,4 +453,69 @@ console.log('Device VPN dialog checks status without changing the tunnel and res
     model.policyChanged(clientVpn.mac,{up:0,down:0});
     assert(button.disabled);
     console.log('Boost status retries, Chinese copy, cap controls and LuCI Undo passed');
+}
+
+{
+    const apply={},chosen={value:'1'},sent=[];
+    const dialog={open:true,showModal(){},querySelector(selector){
+        return selector==='#applyDeviceVpn'?apply:selector==='#deviceProfile input:checked'?chosen:{};
+    }};
+    const make=new Function('document',panel+';return vpnView')({createElement:()=>dialog});
+    const sample={selected:2,enabled:false,profiles:[{id:1,name:'West',monitor:true},{id:2,name:'East',monitor:true}],
+        writable:true,deviceProfile:true,direct:true,health:'Disabled',revision:'sample',delay:60};
+    const screen=make({live:true,esc:String,send:async req=>{
+        sent.push(req);
+        return req.action==='vpn-status'?sample:{...sample,selected:req.profile,enabled:true,members:[req.mac]};
+    }});
+    await screen.device({append(){}},clientVpn,null,()=>{});
+    assert(dialog.innerHTML.includes('West')&&dialog.innerHTML.includes('East'));
+    assert(dialog.innerHTML.includes('value="2" checked'));
+    assert.deepEqual(sent,[{action:'vpn-status'}]);
+    await apply.onclick();
+    assert.equal(sent[1].profile,1);
+    assert.equal(sent[1].action,'vpn-device');
+    assert(dialog.innerHTML.includes('West'));
+    sample.enabled=true;
+    sample.members=['02:00:00:00:00:01'];
+    await screen.device({append(){}},clientVpn,null,()=>{});
+    assert(!dialog.innerHTML.includes('type=radio'));
+    assert(dialog.innerHTML.includes('share one profile'));
+    assert.equal(translate('VPN profile'),'VPN 线路');
+    console.log('VPN cards, first-device profile choice and shared-tunnel lock passed');
+}
+
+// Only the last button of a reviewed device policy can submit the creation.
+{
+    const fields=new Map(),calls=[];
+    const dialog={open:true,showModal(){},querySelector(selector){
+        if(!fields.has(selector))fields.set(selector,{});
+        return fields.get(selector);
+    }};
+    const get=key=>dialog.querySelector(key);
+    const make=new Function('document',panel+';return vpnView')({createElement:()=>dialog});
+    const sample={tunnel:10,selected:2,enabled:false,profiles:[{id:1,name:'West',monitor:true},{id:2,name:'East',monitor:true}],
+        writable:true,deviceProfile:true,direct:true,health:'Disabled',revision:'sample',delay:60,
+        members:[clientVpn.mac],policies:[{tunnel:10,selected:2,name:'Original',members:[clientVpn.mac],enabled:false}]};
+    const screen=make({live:true,esc:String,send:async req=>{
+        calls.push(req);
+        return req.action==='vpn-status'?sample:{...sample,tunnel:20,selected:req.profile,kill:true};
+    }});
+    await screen.device({append(){}},clientVpn,null,()=>{});
+    assert(dialog.innerHTML.includes('Saved but disabled'));
+    assert(dialog.innerHTML.includes('Enable this policy'));
+    get('#newPolicy').onclick();
+    assert(dialog.innerHTML.includes('value="1" checked'));
+    get('#newProfile input:checked').value='1';
+    get('#reviewPolicy').onclick();
+    assert.equal(calls.length,1);
+    assert(dialog.innerHTML.includes('Save disabled policy'));
+    assert(dialog.innerHTML.includes('VPN kill switch</span><b>Enabled'));
+    await get('#createPolicy').onclick();
+    assert.equal(calls.length,2);
+    assert.equal(calls[1].action,'vpn-create');
+    assert.equal(calls[1].profile,1);
+    assert.equal(calls[1].enabled,false);
+    assert.equal(calls[1].mac,clientVpn.mac);
+    assert(dialog.innerHTML.includes('Policy saved and verified.'));
+    console.log('Disabled-only VPN policy review, saved selection and submission passed');
 }

@@ -45,7 +45,9 @@ function control()
         local msg = json.stringify(req) .. "\n"
         if sock:send(msg) == #msg then
             local data = ""
-            while #data < 4096 do
+            local vpn_reply = req.action == "vpn-status" or req.action == "vpn-create"
+                or req.action == "vpn-apply" or req.action == "vpn-device"
+            while #data < (vpn_reply and 24576 or 4096) do
                 local chunk = sock:recv(1024)
                 if not chunk then break end
                 if #chunk == 0 then break end

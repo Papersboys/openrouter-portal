@@ -72,7 +72,7 @@ class ManagedControls(unittest.TestCase):
             method, path, body, headers = http.request.call_args.args
             self.assertEqual((method, path, headers['glinet']), ('POST', '/rpc', '1'))
             self.assertEqual(json.loads(body)['params'], ['', 'clients', 'get_list', {}])
-            for service, name in [('vpn-client', 'set_tunnel'), ('system', 'reboot')]:
+            for service, name in [('vpn-client', 'set_tunnel'), ('vpn-client', 'add_tunnel'), ('system', 'reboot')]:
                 with self.assertRaises(Denied):
                     local_call(service, name, {})
             self.assertEqual(http.request.call_count, 1)
