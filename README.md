@@ -50,7 +50,7 @@ These projects informed the interaction design. None needs to run on the router.
 
 ## OpenWrt panel and experimental LuCI package
 
-Run `python3 luci/build.py` followed by `node tests/check.mjs` from the repository root. The builder syncs the OpenWrt tab in preview/index.html and creates work/luci-app-orbit_0.4.0-1_all.ipk. The standalone preview uses examples. The package contains the Orbit status panel, menu, read ACL, authenticated control endpoint and optional Python services. It excludes the simulator and all private inventory. No credentials are needed to build it.
+Run `python3 luci/build.py` followed by `node tests/check.mjs` from the repository root. The builder syncs the OpenWrt tab in preview/index.html and creates work/luci-app-orbit_0.5.0-1_all.ipk. The standalone preview uses examples. The package contains the Orbit status panel, menu, read ACL, authenticated control endpoint and optional Python services. It excludes the simulator and all private inventory. No credentials are needed to build it.
 
 The target is LuCI on OpenWrt 21.02 with luci-base, rpcd-mod-luci and a modern browser. Status → Orbit polls system, netifd, device counters, IPv4 leases and optional SQM configuration every five seconds while open. History stays in browser memory for up to 61 samples per interface. Counter resets, missing data and long gaps are shown as gaps. The calculator makes no changes. Tools opens existing LuCI pages, which may require additional privileges. No SSH service, cloud account or background monitor is added.
 
@@ -72,7 +72,7 @@ The six read operations were exercised against the Flint 2 through its authentic
 
 ## Devices · 0.3
 
-Devices opens first. Choose a node, search the inventory or sort by traffic. Download and upload are the Deco controller's reported KB/s, not radio negotiation rates. The collector matches online clients by MAC against each node's online list. A device seen at multiple nodes or none gets no assignment. Offline devices have no current rate or room. Requests are sequential, so a roaming client can move during a sweep. The timestamp refers to the aggregate sample. Results older than three minutes show as last known.
+Open Devices from the network map. Choose a node, search the inventory or sort by traffic. Download and upload are the Deco controller's reported KB/s, not radio negotiation rates. The collector matches online clients by MAC against each node's online list. A device seen at multiple nodes or none gets no assignment. Offline devices have no current rate or room. Requests are sequential, so a roaming client can move during a sweep. The timestamp refers to the aggregate sample. Results older than three minutes show as last known.
 
 The additional read permission covers only /tmp/orbit-clients.json. Without a collector, the installed panel falls back to DHCP names and addresses. The root-only temporary JSON contains private device data. No names, passwords or private captures belong in Git.
 
@@ -94,3 +94,12 @@ The standalone HTML simulates all actions in memory. The LuCI build requires a r
 Only restrictions on a different online client with a matching IP, unique MAC and identifiable admin peer are supported. Recognized mesh hostnames are excluded from new restrictions. Device names are not authoritative, so check the MAC and IP at confirmation. The service does not change network acceleration, global access mode or any other device. Policy readback confirms configuration, not measured performance. This version supports blocklist mode and checks acceleration before setting caps. It does not schedule pauses or enforce client-count quotas.
 
 Validation used real read-only GL.iNet data and simulated changes, including stale-state rejection and failed readback. Installation, loopback login, firmware writes and enforcement remain unverified. See [GL.iNet client controls](https://docs.gl-inet.com/router/en/4/interface_guide/clients/) and [network acceleration limitations](https://docs.gl-inet.com/router/en/4/interface_guide/network_acceleration/).
+
+
+## Network map · 0.5
+
+The LuCI panel opens on Network map. The collector supplies logical Deco membership, node models and observed client associations. The map never infers the backhaul medium from the router's LAN classification. The load bars use the fraction of all online clients on a node, not CPU or bandwidth utilization. Missing associations remain unassigned.
+
+Select a Deco or load bar and choose View clients to open its filtered device list. Local room labels are shared by the map and Devices search. Labels are keyed by the controller's node names and may need re-entry if a node is renamed on the controller. The separate DHCP inventory uses its own labels. Without a Deco feed, the map explains how to enable it. Interface traffic and simulation remain available.
+
+Traffic charts use measured counter deltas. Hover, tap, or use the arrow keys to inspect the time relative to the newest sample. Failover simulation excludes selected links from the displayed priority order without writing configuration or altering traffic measurements. Its result is hypothetical. Reset restores the eligible links. No real failover is triggered.

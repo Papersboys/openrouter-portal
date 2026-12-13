@@ -13,7 +13,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
     const mbps = v => v == null ? '—' : v.toFixed(2);
     const age = n => Number.isFinite(n) ? Math.floor(n/86400)+'d '+Math.floor(n/3600%24)+'h '+Math.floor(n/60%60)+'m' : '—';
     const limit = n => !Number.isFinite(+n) || n == null ? '—' : +n === 0 ? 'Off' : (+n/1000)+' Mbps';
-    let lastQueues, current = {}, prev = null, history = new Map(), selected = '', tab = 7, refreshClients;
+    let lastQueues, current = {}, prev = null, history = new Map(), selected = '', tab = 8, refreshClients, roomFilter="";
     const docs = [
         ['Interfaces','network/network'],['Routes','status/routes'],['DNS & DHCP','network/dhcp'],
         ['Wireless','network/wireless'],['Channel analysis','status/channel_analysis'],
@@ -47,11 +47,16 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
     </style><article><div class=row><h2>Orbit / OpenWrt</h2><small id=stamp></small></div>
     <p id=board></p><nav></nav><input hidden placeholder="Search leases by host, IP or MAC" aria-label="Search leases">
     <div id=body></div><div id=tools></div></article>`;
-    const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Mesh','Devices'];
+    const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Inventory','Devices','Network map'];
     const events=[];
-    const choose=(i,iface)=>{tab=i;if(iface)selected=iface;draw()};
+    const choose=(i,iface)=>{
+        tab=i;if(i===0&&iface)selected=iface;
+        if(i===7){roomFilter=iface||'';refreshClients=null}
+        draw();
+    };
+    const map=networkMap({root,esc,choose,history,mbps,live:!!url,storageKey:'orbit.map.'+(url?'live':snapshotLabel?'snapshot':'demo')});
     const overview=overviewUI({get,esc,mbps,age,history,choose,storageKey:'orbit.rooms.'+(url?'live':snapshotLabel?'snapshot':'demo')});
-    [7,5,6,0,1,2,3,4].forEach(i=>{
+    [8,7,0,5,6,1,2,3,4].forEach(i=>{
         const label=labels[i];
         const b = document.createElement('button');
         b.type='button'; b.textContent=label;
@@ -76,11 +81,12 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
             if(!refreshClients){
                 const box=document.createElement('div');
                 body.replaceChildren(box);
-                refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample',null,send);
+                refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample',null,send,roomFilter,map.label);
             }else refreshClients(feed);
             return;
         }
         refreshClients=null;
+        if(tab===8)return map.draw(body,current);
         if(tab===4){body.textContent='';return}
         const missing = what => '<p class=warn>'+what+' unavailable. Check LuCI access and installed packages.</p>';
         if(tab===5)return overview.dashboard(body,current,events);
@@ -99,9 +105,10 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
                 '<div class=tiles>'+tile('Receive ↓',mbps(last[0]),'Mbps')+tile('Transmit ↑',mbps(last[1]),'Mbps')+
                 tile('Interface uptime',age(item.uptime),item.l3_device||item.device)+'</div>'+
                 '<p class=row><span><span class=good>Receive</span> / <span class=up>Transmit</span></span><small>Scale '+peak.toFixed(1)+' Mbps</small></p>'+
-                '<svg viewBox="0 0 600 126" preserveAspectRatio="none" role="img" aria-label="Recent interface traffic">'+line(0,'#55e7cf')+line(1,'#acacff')+'</svg>'+
+                '<div class=focusChart><output></output><svg tabindex=0 viewBox="0 0 600 126" preserveAspectRatio="none" role="img" aria-label="Recent interface traffic">'+line(0,'#55e7cf')+line(1,'#acacff')+'</svg></div>'+
                 '<p>Last '+data.length+' samples · '+(last[0]==null?'Waiting for counters. ':'')+'Link state alone cannot confirm internet access.</p>'+
                 table(['Protocol','IPv4','Gateway','DNS'],[[item.proto,item['ipv4-address']?.map(a=>a.address).join(', '),item.route?.find(r=>r.target==='0.0.0.0'&&+r.mask===0)?.nexthop,item['dns-server']?.join(', ')]]);
+            inspectChart(body.querySelector('svg'),data,mbps,data.map(r=>r.time));
             body.querySelectorAll('button').forEach(b=>b.onclick=()=>{selected=list[b.dataset.id].interface;draw()});
         } else if(tab===1){
             if(!Array.isArray(leases?.dhcp_leases)){body.innerHTML=missing('DHCP leases');return}
@@ -143,13 +150,18 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
             const a=data.devices?.[dev]?.stats,b=prev?.names.get(name)===dev?prev?.devices?.[dev]?.stats:null;
             const rows=history.get(name)||[];
             rows.push(['rx_bytes','tx_bytes'].map(k=>rate(a?.[k],b?.[k],(now-prev?.now)/1000)));
+            rows.at(-1).time=now;
             if(rows.length>61)rows.shift();
             history.set(name,rows);
         }
         prev={now,devices:data.devices,names:new Map(list.map(i=>[i.interface,i.l3_device||i.device]))};
         get('#board').textContent=[data.board?.model,data.board?.release?.description].filter(Boolean).join(' · ')||'Board information unavailable';
-        get('#stamp').textContent=url?'Read only · Last check '+new Date().toLocaleTimeString():snapshotLabel||'Sample data · Offline';
+        get('#stamp').textContent=url?'Last check '+new Date().toLocaleTimeString():snapshotLabel||'Sample data · Offline';
+        if(tab===8 && get('#roomName') && (root.activeElement===get('#roomName') || get('#roomName').value!==get('#roomName').defaultValue))return;
+        if((tab===8||tab===0) && (get('.inspecting') || root.activeElement?.tagName==='svg'))return;
         if(tab===6 && get('#alias') && root.activeElement===get('#alias'))return;
+        if(tab===8 && get('#roomName') && (root.activeElement===get('#roomName') || get('#roomName').value!==get('#roomName').defaultValue))return;
+        if((tab===8||tab===0) && (get('.inspecting') || root.activeElement?.tagName==='svg'))return;
         if(tab===6 && get('#alias') && get('#alias').value!==get('#alias').defaultValue)return;
         if(tab!==2 || !get('#body input') || JSON.stringify(data.sqm)!==lastQueues)draw();
         lastQueues=JSON.stringify(data.sqm);

@@ -1,3 +1,13 @@
+    function sparkline(rows) {
+        const peak=Math.max(0.1,...rows.flat().filter(Number.isFinite));
+        const curve=index=>rows.map((r,j)=>{
+            const v = r[index];
+            if(!Number.isFinite(v))return '';
+            return (Number.isFinite(rows[j-1]?.[index])?'L':'M')+(300*j/Math.max(1,rows.length-1))+' '+(58-53*v/peak);
+        }).join('');
+        return '<svg viewBox="0 0 300 64" preserveAspectRatio="none" role="img" aria-label="Receive and transmit rates">'+
+            ['#55e7cf','#acacff'].map((c,i)=>'<path d="'+curve(i)+'" fill="none" stroke="'+c+'" stroke-width="2" vector-effect="non-scaling-stroke"/>').join('')+'</svg>';
+    }
 // Only use the configured WAN names or interfaces advertising a default route.
 function uplinks(net) {
     const priority = ['wan','secondwan','wwan','tethering'];
@@ -26,16 +36,6 @@ function overviewUI({get,esc,mbps,age,history,choose,storageKey}) {
     const labels = {wan:'Ethernet 1',secondwan:'Ethernet 2',wwan:'Wi-Fi repeater',tethering:'Tethering'};
     let aliases={}, selected='', failed=false;
     try{aliases=JSON.parse(localStorage.getItem(storageKey)||'{}')||{}}catch{failed=true}
-    function spark(rows) {
-        const peak=Math.max(0.1,...rows.flat().filter(Number.isFinite));
-        const curve=index=>rows.map((r,j)=>{
-            const v = r[index];
-            if(!Number.isFinite(v))return '';
-            return (Number.isFinite(rows[j-1]?.[index])?'L':'M')+(300*j/Math.max(1,rows.length-1))+' '+(58-53*v/peak);
-        }).join('');
-        return '<svg viewBox="0 0 300 64" preserveAspectRatio="none" aria-hidden="true">'+
-            ['#55e7cf','#acacff'].map((c,i)=>'<path d="'+curve(i)+'" fill="none" stroke="'+c+'" stroke-width="2" vector-effect="non-scaling-stroke"/>').join('')+'</svg>';
-    }
     function dashboard(body,data,events){
         const links=uplinks(data.net);
         const nodes=meshCandidates(data.leases);
@@ -45,7 +45,7 @@ function overviewUI({get,esc,mbps,age,history,choose,storageKey}) {
                 const rows=history.get(x.interface)||[], v=rows.at(-1)||[];
                 return '<button type="button" data-wan="'+i+'"><span class="row"><b>'+esc(labels[x.interface]||x.interface)+'</b><small class="'+(x.up?'good':'warn')+'">'+(x.up?'● Up':'○ Down')+'</small></span>'+
                     '<div class="rates"><span class="good">↓ '+mbps(v[0])+'</span> <span class="up">↑ '+mbps(v[1])+'</span> <small>Mbps</small></div>'+
-                    spark(rows)+'<small>'+esc(x.l3_device||x.device)+' · '+age(x.uptime)+'</small></button>';
+                    sparkline(rows)+'<small>'+esc(x.l3_device||x.device)+' · '+age(x.uptime)+'</small></button>';
             }).join('')+'</div>'+(links.length?'':'<p class=warn>No WAN interface data available.</p>')+
             '<p>Rates use device counters. An up link does not establish which route is active.</p>'+
             '<div class="tiles summary">'+[

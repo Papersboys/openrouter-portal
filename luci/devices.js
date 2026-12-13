@@ -1,11 +1,11 @@
 // This table is shared by the static export, the simulator and the LuCI view.
-function clientTable(host, feed, mode='snapshot',onTrace=null,send=null){
+function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null){
     const root=host.attachShadow({mode:'open'});
     const $=selector=>root.querySelector(selector);
     const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-    const title=s=>s?String(s).replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase()):'Unconfirmed';
+    const title=s=>s&&roomName?roomName(s):s?String(s).replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase()):'Unconfirmed';
     const band=s=>({band2_4:'2.4 GHz',band5:'5 GHz',band6:'6 GHz','band5+band6':'5 + 6 GHz',wired:'Wired'}[s]||s||'—');
-    let room='',sort='total',reverse=false,previous='';
+    let room=initialRoom,sort='total',reverse=false,previous='';
     root.innerHTML=`<style>
     :host{display:block;font:14px/1.45 system-ui,sans-serif;color:#edf3ff;--muted:#a1b1c8;--mint:#52e5cf;--violet:#abb1ff}
     *{box-sizing:border-box}.bar,.links,.filters{display:flex;align-items:center;flex-wrap:wrap;gap:9px}.bar{justify-content:space-between}

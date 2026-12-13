@@ -3,7 +3,7 @@ import gzip, io, json, tarfile, hashlib
 from pathlib import Path
 
 base=Path(__file__).resolve().parent
-panel=(base/'controls.js').read_text()+(base/'devices.js').read_text()+(base/'overview.js').read_text()+(base/'panel.js').read_text()
+panel=(base/'map.js').read_text()+(base/'controls.js').read_text()+(base/'devices.js').read_text()+(base/'overview.js').read_text()+(base/'panel.js').read_text()
 view=(base/'view.js').read_text().replace('const reads =',panel+'\nconst reads =',1)
 preview=base.parent/'preview/index.html'
 html=preview.read_text()
@@ -34,7 +34,7 @@ def archive(entries):
     return gzip.compress(buf.getvalue(),mtime=0)
 
 control=f"""Package: {name}
-Version: 0.4.0-1
+Version: 0.5.0-1
 Architecture: all
 Depends: luci-base, rpcd-mod-luci
 Maintainer: Papersboys
@@ -43,7 +43,7 @@ Installed-Size: {sum(map(len,files.values()))}
 Description: Orbit devices, traffic and opt-in client controls for LuCI
 """
 ipk=archive({'debian-binary':b'2.0\n','control.tar.gz':archive({'control':control.encode()}),'data.tar.gz':archive(files)})
-dest=base.parent/'work'/f'{name}_0.4.0-1_all.ipk'
+dest=base.parent/'work'/f'{name}_0.5.0-1_all.ipk'
 dest.parent.mkdir(exist_ok=True)
 dest.write_bytes(ipk)
 print(dest.name,len(ipk),hashlib.sha256(ipk).hexdigest())

@@ -41,13 +41,18 @@ def normalize(nodes, clients, groups, captured):
 
 
 def collect(client):
-    nodes={d.mac:d.custom_nickname or d.nickname or d.mac for d in client.get_device_list()}
+    devices=list(client.get_device_list())
+    nodes={d.mac:d.custom_nickname or d.nickname or d.mac for d in devices}
+    if len(set(nodes.values()))!=len(nodes):
+        nodes={mac:name+' '+mac[-5:] for mac,name in nodes.items()}
     def read(node):
         return client.request('admin/client','client_list',
             {'operation':'read','params':{'device_mac':node}})['client_list']
     groups={node:read(node) for node in nodes}
     clients=read('default')
-    return normalize(nodes,clients,groups,int(time.time()))
+    result=normalize(nodes,clients,groups,int(time.time()))
+    result['details']={nodes[d.mac]:dict(model=getattr(d,'device_model',''),main=getattr(d,'role','')=='master') for d in devices}
+    return result
 
 
 def write_snapshot(path, data):
