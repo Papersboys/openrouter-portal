@@ -20,13 +20,14 @@ The login screen comes from the router package. All dashboard screenshots use th
 
 ## Flint 2 test results
 
-**Experimental build 0.19.0-11** was installed on a GL-MT6000 running GL.iNet firmware 4.8.1 with OpenWrt 21.02-SNAPSHOT. All twelve installed files matched the package checksums.
+**Experimental build 0.19.0-12** was installed on a GL-MT6000 running GL.iNet firmware 4.8.1 with OpenWrt 21.02-SNAPSHOT. All twelve installed files matched the package checksums.
 
 | Feature | Verified on this setup |
 | --- | --- |
 | LuCI access | HTTPS sign-in opened Orbit. Signed-out requests and reuse of the logged-out session returned HTTP 403. |
 | Router data | The dashboard read DHCP leases and refreshed WAN counters every five seconds. The router also returned a ping measurement. |
 | Deco mesh | The on-router service connected to six BE11000 and X60 nodes. Browser checks through a restricted local bridge covered a node ping, a manual refresh in Chinese, and canceling the satellite reboot review. No physical node was restarted. |
+| Saved VPNs | The English and Chinese views listed both saved WireGuard profiles with the correct disabled policies. Browser checks covered filtering, search and opening policy details. Both rules and the default route matched their pre-upgrade values. OpenVPN, duplicate IDs across groups and large catalogs were tested with fixtures. |
 | Device controls | The managed control service restarted independently of Deco. The Chinese device dialogs showed the live access policy, speed caps and per-device VPN action. The VPN configuration stayed unchanged. A second disabled WireGuard policy was saved for one phone. Readback confirmed its device, profile and kill switch, with the original rule and default route unchanged. Activating tunnels and switching traffic were tested with fixtures only. |
 
 ## English / 简体中文
@@ -106,10 +107,18 @@ On **Network map**, **Devices** or **Traffic**, hover, tap or focus a chart and 
 | Deco | Optional Deco collector | Select a unit for its hardware, firmware, connected clients, parent, and reported uplink levels. Wi-Fi shows main, guest, IoT, and MLO networks when available. |
 | Devices | Deco snapshot or DHCP leases | Deco reports the serving node, connection band, and observed download and upload converted from KB/s to Mbps. A dash means no reading. DHCP alone provides no proof of association or current speed. |
 | Traffic | OpenWrt interface counters | Rates in Mbps come from byte deltas. Missing samples, long polling gaps, and counter resets leave gaps in the chart. |
-| VPN | Optional control service | Review the WireGuard rule, profile, handshake, kill switch, direct fallback and Orbit monitor. Use Refresh for current readings. |
+| VPN | Optional control service | Search saved WireGuard and OpenVPN client profiles. Review supported WireGuard policies and failover. Use Refresh for current readings. |
 | Router | LuCI system, network, lease, and optional SQM data | Review link changes, inventory, leases, queues, and system health. The SQM calculator only estimates settings. |
 
 **Network map → Simulate failover** models WAN links only. Orbit chooses the first available link in its display order, starting with `wan`, `secondwan`, `wwan`, and `tethering`. It does not change routes, probe internet reachability, or verify which uplink carried a connection.
+
+## Saved VPNs
+
+Open **VPN → Saved VPNs** to see the Flint’s saved WireGuard and OpenVPN client profiles across groups. Search by profile, group or policy name and filter by protocol. Cards include disabled policies and unused profiles. Empty provider groups are omitted. A policy’s enabled flag does not confirm connectivity.
+
+Select a linked WireGuard policy to inspect it below. Opening a card leaves routing unchanged. OpenVPN and unsupported layouts are view-only. The inventory uses a separate read request, so it remains available even when Orbit cannot edit the policy layout. Only profile and group names, IDs, protocol, policy labels, enabled flags and scope summaries leave the local inventory service. The offline preview uses sample profiles.
+
+在 **VPN → 已保存的 VPN** 查看所有分组的 WireGuard 和 OpenVPN 客户端线路，包括未关联策略的线路。可按协议筛选，或搜索线路、分组和策略名。点击支持的 WireGuard 策略可以查看详情，不会启用连接或切换线路。OpenVPN 目前仅供查看。
 
 ## VPN for individual devices
 
@@ -130,7 +139,7 @@ Open **VPN** or **Settings → VPN failover**. The left panel shows the last rea
 
 **Direct fallback can expose traffic outside the VPN.** Check the kill switch and direct default route before enabling a plan. Orbit displays these settings and leaves them unchanged. Use the [GL.iNet VPN Dashboard](https://docs.gl-inet.com/router/en/4/interface_guide/vpn_dashboard_v4.8/) for changes to routing scope or blocking policy.
 
-The adapter supports one to five WireGuard policies in the same group, each covering all clients or an explicit MAC list, with the default destination and one direct default route. Select a policy before editing. A stopped tunnel may have an unassigned interface. Orbit monitors one failover plan at a time. Other configurations are rejected. The authenticated control service reads metadata locally. The VPN view receives profile IDs, names, selected client MAC addresses, monitoring eligibility, a configuration digest and status fields. The adapter was tested against live read responses. Saving a disabled device policy was tested on the Flint. Automatic switching was tested with fixtures.
+The adapter supports one to five WireGuard policies in the same group, each covering all clients or an explicit MAC list, with the default destination and one direct default route. Select a policy before editing. A stopped tunnel may have an unassigned interface. Orbit monitors one failover plan at a time. Orbit declines edits to other configurations. The authenticated control service reads metadata locally. The VPN view receives profile IDs, names, selected client MAC addresses, monitoring eligibility, a configuration digest and status fields. The adapter was tested against live read responses. Saving a disabled device policy was tested on the Flint. Automatic switching was tested with fixtures.
 
 - **Read only** is the default for VPN controls. Start the service described below with `--vpn-writes` to allow reviewed tunnel changes. Use **Review changes → Apply to router**. Switching can interrupt traffic across the network. Refresh after applying and confirm connectivity separately.
 - **Automatic failover** requires the `wg` utility and keepalive intervals from 1 to 60 seconds on both profiles. Orbit checks the configured peer every 15 seconds while the service runs. No handshake or a handshake older than 180 seconds starts a 30, 60 or 120 second recovery window. A fresh handshake resets the timer. A telemetry error pauses the monitor. No internet destination is probed by this monitor.
@@ -148,7 +157,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.19.0-11_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.19.0-12_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -179,7 +188,7 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.19.0-11_all.ipk
+opkg install /tmp/luci-app-orbit_0.19.0-12_all.ipk
 ```
 
 Open the LuCI HTTPS listener at `/orbit/` or sign in to LuCI and open **Status → Orbit**. On the tested firmware, LuCI used port 8443 for HTTPS. Verify the router certificate before entering credentials.

@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.19.0-11_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.19.0-12_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 // opkg does not create missing parents when unpacking regular files.
@@ -518,4 +518,23 @@ console.log('Device VPN dialog checks status without changing the tunnel and res
     assert.equal(calls[1].mac,clientVpn.mac);
     assert(dialog.innerHTML.includes('Policy saved and verified.'));
     console.log('Disabled-only VPN policy review, saved selection and submission passed');
+}
+
+{
+    const {savedVpns,filterVpns,sampleVpns}=new Function(panel+';return {savedVpns,filterVpns,sampleVpns}')();
+    const demo=sampleVpns({profiles:[{id:1,name:'Home'},{id:2,name:'Away'}],selected:2,tunnel:1,members:null,enabled:false});
+    assert.equal(demo[0].policies.length,0);
+    assert.equal(demo[1].policies[0].allDevices,true);
+    const rows=await savedVpns(async req=>{
+        assert.equal(req.action,'vpn-catalog');
+        if(!req.offset)return {revision:'a',total:2,items:[{protocol:'wireguard',name:'Home',groupName:'Europe',policies:{}}]};
+        assert.deepEqual(req,{action:'vpn-catalog',revision:'a',offset:1});
+        return {revision:'a',total:2,items:[{protocol:'openvpn',name:'Away',policies:[{name:'Phone'}]}]};
+    });
+    assert.deepEqual(filterVpns(rows,'',' euro '),[rows[0]]);
+    assert.deepEqual(filterVpns(rows,'openvpn','phone'),[rows[1]]);
+    assert.deepEqual(filterVpns(rows,'wireguard','away'),[]);
+    assert.deepEqual(await savedVpns(async()=>({items:{},total:0})),[]);
+    await assert.rejects(savedVpns(async()=>({items:{},total:3})));
+    console.log('Saved VPN pagination, empty LuCI arrays, offline preview, protocol and search filters passed');
 }

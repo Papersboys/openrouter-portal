@@ -43,6 +43,53 @@ class Vpn:
         self.event='Manual only'
         self.since=None
 
+    def catalog(self,req):
+        # Inventory is independent of the narrower set of editable tunnel layouts.
+        # The config RPC includes secrets. Project only explicit display fields.
+        configs=self.call('vpn-client','get_all_config_list',{})['configs']
+        raw=self.call('vpn-client','get_tunnel',{})
+        bindings={}
+        for rule in raw.get('tunnels') or []:
+            via=rule.get('via') or {}
+            source=rule.get('from') or {}
+            kind=via.get('type')
+            key=(kind,via.get('group_id'),via.get('peer_id' if kind=='wireguard' else 'client_id'))
+            if None in key or type(rule.get('tunnel_id'))!=int:
+                continue
+            policy=dict(tunnel=rule['tunnel_id'],name=str(rule.get('name') or '')[:64],
+                        enabled=rule.get('enabled') is True,allDevices=source.get('type')=='default')
+            if source.get('type')=='mac' and isinstance(source.get('mac_list'),list):
+                policy['count']=len(source['mac_list'])
+            bindings.setdefault(key,[]).append(policy)
+
+        rows=[]
+        for kind,field,id_field in [('wireguard','peers','peer_id'),('openvpn','clients','client_id')]:
+            for group in configs.get(kind) or []:
+                for profile in group.get(field) or []:
+                    gid,pid=group['group_id'],profile[id_field]
+                    if type(gid)!=int or type(pid)!=int:
+                        raise VpnError('Check saved VPN profiles.')
+                    rows.append(dict(protocol=kind,group=gid,groupName=str(group.get('group_name') or '')[:64],
+                                     id=pid,name=str(profile.get('name') or '')[:96],
+                                     policies=bindings.get((kind,gid,pid),[])))
+
+        # Stay below the 24 KiB LuCI socket limit even for escaped Unicode.
+        revision=hashlib.sha256(json.dumps(rows,sort_keys=True).encode()).hexdigest()
+        offset=req.get('offset',0)
+        if (type(offset)!=int or not 0<=offset<=len(rows)
+                or offset and req.get('revision')!=revision):
+            raise VpnError('VPN changes unavailable or outdated. Refresh first.')
+        page=[]
+        remaining=23000
+        for row in rows[offset:]:
+            remaining-=len(json.dumps(row))+2
+            if remaining<0:
+                if not page:
+                    raise VpnError('Check saved VPN profiles.')
+                break
+            page.append(row)
+        return dict(items=page,total=len(rows),revision=revision)
+
     def read(self,tunnel=None):
         raw=self.call('vpn-client','get_tunnel',{})
         rules=raw['tunnels']
@@ -228,6 +275,8 @@ class Vpn:
         return self.read(state['tunnel'])
 
     def handle(self,req):
+        if req['action']=='vpn-catalog':
+            return self.catalog(req)
         state=self.read(req.get('tunnel'))
         if req['action']=='vpn-status':
             return state

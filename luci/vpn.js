@@ -1,3 +1,29 @@
+async function savedVpns(send){
+    const rows=[];
+    let revision;
+    while(true){
+        const part=await send({action:'vpn-catalog',offset:rows.length,revision});
+        if(revision&&part.revision!==revision)throw Error('VPN changes unavailable or outdated. Refresh first.');
+        revision=part.revision;
+        // LuCI may serialize empty arrays as objects.
+        const items=Array.isArray(part.items)?part.items:[];
+        for(const p of items)rows.push({...p,policies:Array.isArray(p.policies)?p.policies:[]});
+        if(rows.length===part.total)return rows;
+        if(!items.length||rows.length>part.total)throw Error('Check saved VPN profiles.');
+    }
+}
+function sampleVpns(s){
+    return (s?.profiles||[]).map(p=>({...p,protocol:'wireguard',group:s.group,groupName:'',
+        policies:(s.policies||[s]).filter(v=>v.selected===p.id).map(v=>({
+            tunnel:v.tunnel,name:v.name,enabled:v.enabled,allDevices:v.members==null,count:v.members?.length
+        }))}));
+}
+function filterVpns(rows,protocol,query){
+    const term=query.trim().toLowerCase();
+    return rows.filter(p=>(!protocol||p.protocol===protocol)&&
+        [p.name,p.groupName,p.protocol,'#'+p.id,...p.policies.map(v=>v.name)].some(v=>String(v||'').toLowerCase().includes(term)));
+}
+
 // This view receives a narrow profile summary. Credentials stay in the local service.
 function vpnView({send,live,esc,choose}){
     let draft=null;
@@ -24,23 +50,85 @@ function vpnView({send,live,esc,choose}){
         page.className='vpnPage';
         body.replaceChildren(page);
         const get=s=>page.querySelector(s);
+        page.innerHTML=`<section class=vpnCatalog>
+            <div class=row><h2><span>Saved VPNs</span> <span class=up id=vpnTotal></span></h2>
+            <button id=reloadCatalog>Refresh</button></div>
+            <div class="row vpnTools"><div class=row id=vpnFilters></div>
+            <input type=search id=vpnSearch placeholder="Search profile, group or policy" aria-label="Search profile, group or policy"></div>
+            <div id=vpnList aria-live=polite></div></section><div id=vpnDetail></div>`;
+        const detail=get('#vpnDetail'),list=get('#vpnList'),search=get('#vpnSearch'),filters=get('#vpnFilters');
+        let rows=[],protocol='',current=null,loadId=0;
+        function policyLine(p,v){
+            const selectable=p.protocol==='wireguard'&&current&&p.group===current.group&&
+                (current.policies||[current]).some(rule=>rule.tunnel===v.tunnel&&rule.selected===p.id);
+            const scope=v.allDevices?'All devices':v.count===1?'1 device':Number.isInteger(v.count)?v.count+' devices':'Custom scope';
+            const label='<b translate=no>'+esc(v.name||'#'+v.tunnel)+'</b><small><span class="'+(v.enabled?'good':'')+'">'+
+                (v.enabled?'Enabled':'Disabled')+'</span> · <span>'+scope+'</span></small>';
+            return selectable?'<button data-tunnel="'+v.tunnel+'" aria-pressed="'+(current.tunnel===v.tunnel)+'">'+label+'<i aria-hidden=true>↓</i></button>':
+                '<div class=policyInfo>'+label+'</div>';
+        }
+        function renderList(){
+            const visible=filterVpns(rows,protocol,search.value);
+            list.innerHTML=visible.map(p=>'<div class=vpnCard><div class=row><span class=up>'+
+                (p.protocol==='wireguard'?'WireGuard':'OpenVPN')+'</span><small translate=no>'+
+                esc(p.groupName||(p.group!=null?'#'+p.group:''))+'</small></div>'+
+                '<h3 translate=no>'+esc(p.name||'#'+p.id)+'</h3>'+
+                (p.policies.length?p.policies.map(v=>policyLine(p,v)).join(''):'<p>No linked policy</p>')+'</div>').join('')||
+                '<p>'+(rows.length?'No matching VPNs.':'No saved VPN profiles.')+'</p>';
+            for(const btn of list.querySelectorAll('button'))btn.onclick=async()=>{
+                const tunnel=Number(btn.dataset.tunnel);
+                if(current.tunnel!==tunnel)await load({action:'vpn-status',tunnel});
+                detail.scrollIntoView({block:'nearest'});
+            };
+        }
+        function showRows(data){
+            rows=data;
+            get('#vpnTotal').textContent=String(rows.length);
+            search.disabled=false;
+            filters.innerHTML=[['','All VPNs'],['wireguard','WireGuard'],['openvpn','OpenVPN']].map(([id,title])=>
+                '<button data-protocol="'+id+'" aria-pressed="'+(id===protocol)+'"><span>'+title+'</span> · '+
+                rows.filter(p=>!id||id===p.protocol).length+'</button>').join('');
+            for(const btn of filters.querySelectorAll('button'))btn.onclick=()=>{
+                protocol=btn.dataset.protocol;
+                for(const b of filters.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===btn));
+                renderList();
+            };
+            renderList();
+        }
+        search.oninput=renderList;
+        get('#reloadCatalog').onclick=()=>load(current?{action:'vpn-status',tunnel:current.tunnel}:undefined);
         async function load(request){
-            page.innerHTML='<p role=status>Checking VPN configuration…</p>';
+            const id=++loadId;
+            get('#reloadCatalog').disabled=search.disabled=true;
+            filters.replaceChildren();
+            list.innerHTML='<p role=status>Checking VPN configuration…</p>';
+            detail.replaceChildren();
+            current=null;
+            // Read after any write, so a saved change is reflected in both views.
             try{
                 const state=live?await send(request||{action:'vpn-status'}):draft||feed;
                 if(!state)throw Error('VPN data unavailable');
                 draw(state,request?.action==='vpn-apply');
             }catch(e){
-                page.innerHTML='<h2>VPN failover</h2><p class=warn role=alert>'+esc(e.message)+'</p><p>Check the VPN service and GL.iNet dashboard before retrying.</p><button>Refresh</button>';
-                get('button').onclick=()=>load();
+                detail.innerHTML='<h2>VPN failover</h2><p class=warn role=alert>'+esc(e.message)+'</p><p>Check the VPN service and GL.iNet dashboard before retrying.</p>';
             }
+            try{
+                const data=live?await savedVpns(send):sampleVpns(current);
+                if(id!==loadId)return;
+                showRows(data);
+            }catch(e){
+                if(id!==loadId)return;
+                get('#vpnTotal').textContent='';
+                list.innerHTML='<p class=warn role=alert>'+esc(e.message)+'</p>';
+            }
+            get('#reloadCatalog').disabled=false;
         }
         function draw(s,saved=false){
-            last=s;
+            current=last=s;
             const profile=id=>'<span translate=no>'+caption(s.profiles.find(p=>p.id===id))+'</span>';
             const tag=live?'Live router':draft?'Simulation':s.captured?'Private snapshot':'Sample data';
             const status=(name,value)=>'<div class=row><span>'+name+'</span><b>'+value+'</b></div>';
-            page.innerHTML=`<div class=row><h2>VPN failover</h2><b class=modeTag>${tag}</b></div>
+            detail.innerHTML=`<div class=row><h2>VPN failover</h2><b class=modeTag>${tag}</b></div>
             <p>${live?'Readings update when you refresh.':'Simulation only · No router changes'} ${s.captured&&!draft?' · '+esc(s.captured):''}</p>
             ${saved?'<p class=good role=status>'+(live?'Configuration read back. Check handshake status.':'Simulation updated')+'</p>':''}
             ${picker(s)}
@@ -119,6 +207,7 @@ function vpnView({send,live,esc,choose}){
                     }else{
                         draft={...s,...p,selected:p.primary,health:p.enabled?'Simulated':'Disabled',event:p.backup?'Simulated':'Manual only'};
                         draw(draft,true);
+                        showRows(sampleVpns(draft));
                     }
                 };
                 review.scrollIntoView({block:'nearest'});

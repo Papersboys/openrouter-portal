@@ -76,6 +76,9 @@ class ManagedControls(unittest.TestCase):
                 with self.assertRaises(Denied):
                     local_call(service, name, {})
             self.assertEqual(http.request.call_count, 1)
+            local_call('vpn-client', 'get_all_config_list', {})
+            self.assertEqual(json.loads(http.request.call_args.args[2])['params'],
+                             ['', 'vpn-client', 'get_all_config_list', {}])
             local_call('vpn-client', 'set_tunnel', {'enabled': False}, vpn_writes=True)
             self.assertEqual(json.loads(http.request.call_args.args[2])['params'][1:3],
                              ['vpn-client', 'set_tunnel'])

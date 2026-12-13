@@ -149,6 +149,14 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     .policyPicker{display:grid;gap:6px;margin:14px 0;max-width:100%;min-width:0}
     .policyPicker select,.policyPicker input{min-width:0;width:100%;color:inherit;background:#172639;border:1px solid #394e68;border-radius:9px;font:inherit;padding:11px}
     #reviewPolicy,#createPolicy{color:#052a25;background:#62ddc6}
+    .vpnCatalog{border-bottom:1px solid #2a3b51;padding-bottom:18px;margin-bottom:18px}
+    .vpnTools{margin:12px 0}.vpnTools input{margin:0;width:min(100%,310px)}
+    #vpnFilters{gap:6px}#vpnFilters button{font-size:13px;padding:7px 10px}
+    #vpnList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px;max-height:52vh;overflow:auto}
+    .vpnCard{min-width:0;background:#142237;border:1px solid #31445d;border-radius:14px;padding:15px;overflow-wrap:anywhere}
+    .vpnCard h3{font-size:19px;margin:3px 0 10px}.vpnCard .row{font-size:13px}
+    .vpnCard button,.vpnCard .policyInfo{display:grid;grid-template-columns:1fr auto;align-items:center;width:100%;text-align:left;margin-top:6px}
+    .vpnCard b,.vpnCard small{grid-column:1;min-width:0}.vpnCard i{grid-column:2;grid-row:1/3;font-style:normal;font-size:18px}
     .vpnProfiles{margin:14px 0;padding:0;border:0;min-width:0}
     .vpnProfiles legend{padding:0;margin-bottom:7px}
     .vpnProfiles>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:9px}

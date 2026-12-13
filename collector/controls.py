@@ -54,7 +54,7 @@ def local_call(service, method, args, *, vpn_writes=False):
         ('clients', 'get_list'), ('system', 'get_status'),
         ('black_white_list', 'get_config'), ('black_white_list', 'set_single_mac'),
         ('qos', 'set_speed_limit_rule'), ('qos', 'remove_speed_limit_rule'),
-        ('vpn-client', 'get_tunnel'), ('wg-client', 'get_config_list'),
+        ('vpn-client', 'get_all_config_list'), ('vpn-client', 'get_tunnel'), ('wg-client', 'get_config_list'),
     }
     if vpn_writes:
         allowed.update({('vpn-client', 'set_tunnel'), ('vpn-client', 'add_tunnel')})
@@ -184,7 +184,7 @@ class Handler(socketserver.StreamRequestHandler):
         try:
             req=json.loads(self.rfile.readline(4096))
             call=self.server.call
-            if req.get('action') in ('vpn-status','vpn-apply','vpn-device','vpn-create'):
+            if req.get('action') in ('vpn-catalog','vpn-status','vpn-apply','vpn-device','vpn-create'):
                 try:
                     result=dict(state=self.server.vpn.handle(req))
                 except VpnError as exc:
