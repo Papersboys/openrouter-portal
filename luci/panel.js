@@ -5,6 +5,78 @@ function rate(now, before, seconds) {
     return (now - before) * 8 / seconds / 1e6;
 }
 
+function deviceDefaults(value){
+    const valid=(list,key)=>list.includes(key)?key:list[0];
+    return {
+        scope:valid(['online','active','all','offline'],value?.scope),
+        order:valid(['total','down','up','lanMs','name','node','band'],value?.order)
+    };
+}
+
+function orbitSettings({get,choose,probe,url,snapshotLabel,esc,limit}){
+    const key='orbit.deviceDefaults';
+    let prefs=deviceDefaults();
+    try{prefs=deviceDefaults(JSON.parse(localStorage.getItem(key)))}catch{}
+    const mode=url?'Live router':snapshotLabel?'Private snapshot':'Sample data';
+    function draw(body,data){
+        if(!get('.settingsPage')){
+            body.innerHTML=`<div class=settingsPage>
+                <div class=row><h2>Settings</h2><b class=modeTag>${mode}</b></div>
+                <p>${url?'Router readings refresh every five seconds. Device actions can change your network.':'Offline preview. Device controls and failover are simulated.'}</p>
+                <div class=settingsGrid>
+                <section><h3>Device list defaults</h3>
+                <p>Applies when you open Devices. Selecting a room shows its online devices.</p>
+                <label>Show<select id=prefScope><option value=online>Online</option><option value=active>Moving data</option><option value=all>All devices</option><option value=offline>Offline</option></select></label>
+                <label>Sort by<select id=prefOrder><option value=total>Most traffic</option><option value=down>Download</option><option value=up>Upload</option><option value=lanMs>LAN latency</option><option value=name>Device name</option><option value=node>Mesh node</option><option value=band>Connection</option></select></label>
+                <div class=row><small id=prefNote role=status>Changes save in this browser</small><button id=prefReset>Reset list defaults</button></div></section>
+                <section><h3>Latency measurements</h3>
+                <div class=row><b>Internet</b><span class=good id=wanSource></span></div>
+                <p>${url?'Ping sends one request every five seconds while visible. Reloading stops it. Local response includes LuCI processing time.':snapshotLabel?'Recorded once per sample. Open the live router dashboard to start a new ping.':'The demo uses sample readings and sends no pings.'}</p>
+                ${url?'<button id=prefPing></button>':''}
+                <div class=row><b>LAN latency</b><span id=localSource></span></div>
+                <p>This is the round trip to each device on your home network. A device can ignore ping and still be online.</p>
+                <button data-page=0>View traffic →</button></section>
+                <section><h3>Bandwidth and access</h3><div id=queueStatus></div>
+                <p>Smart Queue Management (SQM) limits traffic on a network interface. For one device, open Devices and choose Manage to set limits or pause internet access.</p>
+                <p>${url?'Boost can remove limits immediately. Priority requires LAN CAKE queues and the Orbit service.':'The bandwidth calculator only previews limits.'}</p>
+                <div class=row><button data-page=2>Review SQM →</button><button data-page=7>Devices →</button></div></section>
+                <section><h3>Deco and Wi-Fi</h3><div class=row><b>Deco</b><span id=meshSource></span></div>
+                <p>Use the Deco app to change wireless settings. Orbit never saves Wi-Fi passwords.</p>
+                <button data-page=9>Manage Deco →</button>
+                <h3>Simulation</h3><p>Test an outage or change traffic demand without changing network settings.</p>
+                <button data-page=8>Network map →</button></section>
+                </div></div>`;
+            const scope=get('#prefScope'),order=get('#prefOrder');
+            function sync(){scope.value=prefs.scope;order.value=prefs.order}
+            function save(next){
+                prefs=deviceDefaults(next);
+                sync();
+                try{
+                    localStorage.setItem(key,JSON.stringify(prefs));
+                    get('#prefNote').textContent='Saved in this browser.';
+                }catch{get('#prefNote').textContent='Session only · Storage unavailable.'}
+            }
+            sync();
+            scope.onchange=order.onchange=()=>save({scope:scope.value,order:order.value});
+            get('#prefReset').onclick=()=>save();
+            body.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>choose(Number(b.dataset.page)));
+            if(url)get('#prefPing').onclick=()=>{probe.internet=!probe.internet;pingLabel()};
+        }
+        function pingLabel(){
+            get('#wanSource').textContent=url?(probe.internet?'Router → 1.1.1.1':'Local response only'):snapshotLabel?'Mac → 1.1.1.1':'Sample ping';
+            if(url)get('#prefPing').textContent=probe.internet?'Stop ping':'Ping 1.1.1.1';
+        }
+        pingLabel();
+        const feed=data.deco;
+        get('#localSource').textContent=!feed?.lanProbe?'LAN latency unavailable':!url&&!snapshotLabel?'Simulated LAN ping':feed.lanSource==='mac'?'LAN ping · Mac → device':'LAN ping · Collector → device';
+        get('#meshSource').textContent=feed?(url&&Date.now()/1000-feed.captured>180?'Last known · ':'')+feed.nodes.length+' Decos':'Deco feed unavailable';
+        const queues=Object.values(data.sqm?.values||{}).filter(q=>q['.type']==='queue');
+        get('#queueStatus').innerHTML=queues.map(q=>'<div class=row><b translate=no>'+esc(q.interface)+'</b><span>'+(q.enabled==='1'?'Enabled':'Disabled')+'</span></div><div class=row><span class=good>↓ '+limit(q.download)+'</span><span class=up>↑ '+limit(q.upload)+'</span></div>').join('')||
+            (data.sqm?.values?'No interface limits reported.':'SQM queues unavailable. Check LuCI access and installed packages.');
+    }
+    return {draw,defaults:()=>prefs};
+}
+
 function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:false}) {
     const root = host.attachShadow({mode:'open'});
     const esc = v => String(v ?? '—').replaceAll('&','&amp;').replaceAll('<','&lt;')
@@ -70,9 +142,21 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     .top{column-gap:clamp(10px,2vw,34px)}
     @container(max-width:1020px){.top{column-gap:5px}#language{margin-left:5px}}
     @container(max-width:415px){#stamp{max-width:43%;font-size:10px;line-height:1.35}#language{padding:5px 8px;font-size:12px}}
+    #settings{font-size:13px;display:flex;align-items:center;gap:5px;padding:6px 9px}
+    #settings svg{height:16px;width:16px;background:none}
+    .settingsGrid{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin-top:20px}
+    .settingsGrid section{padding:18px;border:1px solid #2c3d55;background:#101b2b;border-radius:15px;min-width:0;overflow-wrap:anywhere}
+    .settingsGrid h3:first-child{margin-top:0}.settingsGrid h3{font-size:17px}
+    .settingsGrid p{font-size:13px;margin:8px 0 14px}.settingsGrid .row{margin-top:12px}
+    .settingsGrid button{font-size:13px;color:var(--mint)}.settingsGrid label{display:grid;gap:5px;margin-bottom:12px}
+    .settingsGrid select{width:100%;padding:10px;background:#172639;color:#edf5ff;border:1px solid #394e68;border-radius:8px;font:inherit}
+    .modeTag{color:#88e8d3;background:#133334;padding:5px 10px;border-radius:8px;font-size:12px}
+    @container(max-width:1180px){.top{flex-wrap:wrap;gap:6px;padding-top:12px}.top nav{order:3;width:100%;justify-content:space-between}.top nav button{min-height:45px}}
+    @container(max-width:690px){.settingsGrid{grid-template-columns:1fr}.settingsGrid section{padding:14px}}
+    @container(max-width:540px){.top #stamp{order:2;max-width:100%;width:100%;margin:3px 0}.top #language{margin-left:auto}.top #settings{font-size:12px}}
     </style><article class="${url?'embedded':''}">
     <header class=top><div class=brand><svg aria-hidden="true" viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="12" stroke="#52e5cf" stroke-width="4"/><ellipse cx="18" cy="18" rx="19" ry="6" transform="rotate(-37 18 18)" stroke="#949fff" stroke-width="2"/><circle cx="30" cy="8" r="3" fill="white"/></svg>Orbit</div>
-    <nav aria-label="Primary"></nav><small id=stamp></small><button type=button id=language translate=no>中文</button></header>
+    <nav aria-label="Primary"></nav><small id=stamp></small><button type=button id=language translate=no>中文</button><button id=settings><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h5m4 0h9M3 18h10m4 0h4"/><circle cx="10" cy="6" r="2.5"/><circle cx="15" cy="18" r="2.5"/></svg>Settings</button></header>
     <div id=routerHead hidden><h2>Router</h2><p id=board></p><nav id=routerNav aria-label="Router tools"></nav></div>
     <input hidden placeholder="Search leases by host, IP or MAC" aria-label="Search leases">
     <div id=body></div><div id=tools></div></article>`;
@@ -86,6 +170,8 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
         draw();
         if(host.getBoundingClientRect().top<0)host.scrollIntoView({block:'start'});
     };
+    const settings=orbitSettings({get,choose,probe,url,snapshotLabel,esc,limit});
+    get('#settings').onclick=()=>choose(10);
     const vitals=performancePanel(root,probe,!!url);
     const map=networkMap({root,vitals,esc,choose,history,mbps,live:!!url,storageKey:'orbit.map.'+(url?'live':snapshotLabel?'snapshot':'demo')});
     const mesh=decoManager({root,choose,esc,label:map.label,live:!!url,send});
@@ -117,6 +203,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
         const {board,info,net,leases,sqm} = current;
         const body=get('#body');
         const routerTab=tab>0&&tab<7;
+        get('#settings').setAttribute('aria-pressed',tab===10);
         get('#routerHead').hidden=!routerTab;
         root.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab==='router'?routerTab:Number(b.dataset.tab)===tab));
         get('input').hidden=tab!==1;
@@ -130,12 +217,13 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
                 const summary=document.createElement('div');
                 summary.id='deviceWan';
                 body.replaceChildren(summary,box);
-                refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample',null,send,roomFilter,map.label,policies);
+                refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample',null,send,roomFilter,map.label,policies,settings.defaults());
             }else refreshClients(feed);
             if(!get('#deviceWan').classList.contains('inspecting'))vitals.draw(get('#deviceWan'));
             return;
         }
         refreshClients=null;
+        if(tab===10)return settings.draw(body,current);
         if(tab===9){
             lastDeco=current.deco?.captured;
             return mesh.draw(body,current.deco);

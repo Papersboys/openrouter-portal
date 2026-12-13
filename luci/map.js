@@ -81,8 +81,9 @@ function openMeshScenario(root,feed,focus,label,esc){
         <p>Simulation only · No router changes</p>
         <div class=simFields>
         <label>Failed Deco<select id=lost><option value="">No outage</option>${nodes.map(option).join('')}</select></label>
-        <label>Move Wi-Fi clients to<select id=backup></select></label>
+        <label>Move Wi-Fi clients to<select id=backup aria-describedby=simHint></select></label>
         <label>Traffic demand<select id=demand><option value="0.5">50%</option><option value="1" selected>100%</option><option value="1.5">150%</option><option value="2">200%</option><option value="3">300%</option></select></label></div>
+        <p id=simHint></p><small>100% uses captured traffic. 200% doubles demand for every connected device.</small>
         <div id=impactSim aria-live=polite></div>
         <p>Assumes no alternate backhaul. Only Wi-Fi clients can move. Coverage and capacity are unknown. Rates show demand at the selected load.</p>
         <div class=row><small>Snapshot · ${feed.captured?new Date(feed.captured*1000).toLocaleString():'Sample data'}</small><button id=clearSim>Reset simulation</button></div>`;
@@ -94,6 +95,10 @@ function openMeshScenario(root,feed,focus,label,esc){
             const {options}=meshScenario(nodes,details,source);
             backup.innerHTML='<option value="">Keep disconnected</option>'+options.map(option).join('');
             backup.disabled=!source||!options.length;
+            get('#simHint').textContent=!source?'Choose a failed Deco to try moving clients.':
+                details[source]?.main?'A main Deco outage isolates the entire mesh in this simulation.':
+                !options.length?'No connected Deco remains outside the affected branch.':
+                'Choose a backup for wireless devices. Wired devices stay disconnected.';
         }
         const {rows,moving,stranded}=meshScenario(nodes,details,source,nodes[backup.value]?.id,Number(demand.value));
         const max=Math.max(1,...rows.map(r=>Math.max(r.node.clients.length,r.count)));

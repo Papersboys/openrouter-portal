@@ -310,13 +310,13 @@ function nodeSpeed({down,up},compact=false){
         (compact?'':' <span>Mbps</span>')+'</span>';
 }
 
-function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null,policies=new Map()){
+function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null,policies=new Map(),defaults={}){
     const root=host.attachShadow({mode:'open'});
     const $=selector=>root.querySelector(selector);
     const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
     const title=s=>s&&roomName?roomName(s):s?String(s).replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase()):'Unconfirmed';
     const band=s=>({band2_4:'2.4 GHz',band5:'5 GHz',band6:'6 GHz','band5+band6':'5 + 6 GHz',wired:'Wired'}[s]||s||'—');
-    let room=initialRoom,sort='total',reverse=false,previous='';
+    let room=initialRoom,sort=defaults.order||'total',reverse=false,previous='';
     root.innerHTML=`<style>
     :host{display:block;font:14px/1.45 system-ui,sans-serif;color:#edf3ff;--muted:#a1b1c8;--mint:#52e5cf;--violet:#abb1ff}
     *{box-sizing:border-box}.bar,.links,.filters{display:flex;align-items:center;flex-wrap:wrap;gap:9px}.bar{justify-content:space-between}
@@ -358,6 +358,8 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     <select id=order aria-label="Order devices"><option value=total>Most traffic</option><option value=down>Download</option><option value=up>Upload</option><option value=lanMs>LAN latency</option><option value=name>Device name</option><option value=node>Mesh node</option><option value=band>Connection</option></select></div>
     <div class="bar legend"><span id=count aria-live=polite></span><span id=pathInfo></span></div>
     <div class=boostNote role=status aria-live=polite></div><div class="line head"></div><div id=rows></div><div class=foot id=note></div>`;
+    $('#scope').value=initialRoom?'online':defaults.scope||'online';
+    $('#order').value=sort;
     const boost=boostControls(root,mode,send,policies);
     const bindControls=controlDialog(root,mode,send,esc,policies,title,boost);
     const keys=['name','node','down','up','lanMs'];

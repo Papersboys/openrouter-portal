@@ -26,6 +26,26 @@ const orbitChinese=new Map(Object.entries({
     'Simulate Deco outage':'模拟 Deco 离线','Failed Deco':'离线节点','No outage':'全部正常','Move Wi-Fi clients to':'将无线设备移至','Keep disconnected':'保持断开',
     'Traffic demand':'流量需求','Moved':'已转移','Disconnected':'已断开','Before':'模拟前',
     'Assumes no alternate backhaul. Only Wi-Fi clients can move. Coverage and capacity are unknown. Rates show demand at the selected load.':'假设没有备用回程链路。仅无线设备可转移，覆盖范围和可用带宽未知。速率表示所选负载下的流量需求。',
+    'This is the round trip to each device on your home network. A device can ignore ping and still be online.':'这是家庭网络内到各设备的往返时间。即使设备不响应 Ping，也可能仍然在线。',
+    'Smart Queue Management (SQM) limits traffic on a network interface. For one device, open Devices and choose Manage to set limits or pause internet access.':'智能队列管理（SQM）用于限制整个网络接口的流量。如需为单台设备限速或暂停上网，请在“设备”页面选择“管理”。',
+    'No interface limits reported.':'未检测到接口限速配置。',
+    'Settings':'设置','Live router':'实时路由器','Device list defaults':'设备列表默认设置','Show':'显示范围','Sort by':'排序方式',
+    'Router readings refresh every five seconds. Device actions can change your network.':'每 5 秒刷新一次路由器数据。设备操作可能更改实际网络。',
+    'Offline preview. Device controls and failover are simulated.':'离线预览。设备控制和故障切换均为模拟操作。',
+    'Applies when you open Devices. Selecting a room shows its online devices.':'打开设备页面时生效。选择房间时仅显示该房间的在线设备。',
+    'Changes save in this browser':'自动保存在此浏览器中','Reset list defaults':'恢复列表默认设置','Latency measurements':'延迟测量',
+    'Ping sends one request every five seconds while visible. Reloading stops it. Local response includes LuCI processing time.':'开启 Ping 后，页面可见时每 5 秒发送一次请求，重新加载后停止。本地响应时间包含 LuCI 处理时间。',
+    'Recorded once per sample. Open the live router dashboard to start a new ping.':'每个样本记录一次。请在路由器实时面板启动新的 Ping 测量。',
+    'The demo uses sample readings and sends no pings.':'演示使用示例数据，不会发送 Ping 请求。',
+    'View traffic':'查看流量','Bandwidth and access':'带宽和上网权限',
+    'Boost can remove limits immediately. Priority requires LAN CAKE queues and the Orbit service.':'加速可立即解除限速。优先分配带宽需要局域网 CAKE 队列和 Orbit 服务。',
+    'The bandwidth calculator only previews limits.':'带宽计算器仅预览限速结果。','Review SQM':'查看 SQM','Deco and Wi-Fi':'Deco 和无线网络',
+    'Test an outage or change traffic demand without changing network settings.':'模拟节点离线或调整流量需求，不会更改网络设置。',
+    '100% uses captured traffic. 200% doubles demand for every connected device.':'100% 使用采样流量。200% 将每台已连接设备的流量需求加倍。',
+    'Choose a failed Deco to try moving clients.':'选择一个离线节点后，即可模拟转移设备。',
+    'A main Deco outage isolates the entire mesh in this simulation.':'在此模拟中，主 Deco 离线会导致整个 Mesh 网络断开。',
+    'No connected Deco remains outside the affected branch.':'受影响的分支之外没有可用的在线节点。',
+    'Choose a backup for wireless devices. Wired devices stay disconnected.':'为无线设备选择备用节点。有线设备将保持断开。',
     'Network map':'网络地图','Devices':'设备','Traffic':'流量','Router':'路由器','Primary':'主导航',
     'Sample data':'示例数据','Offline':'离线','WAN snapshot':'外网快照','Router snapshot':'路由器快照',
     'Private snapshot':'本地快照','Snapshot':'快照','Last known':'上次记录','All devices':'所有设备',
@@ -547,8 +567,9 @@ function openMeshScenario(root,feed,focus,label,esc){
         <p>Simulation only · No router changes</p>
         <div class=simFields>
         <label>Failed Deco<select id=lost><option value="">No outage</option>${nodes.map(option).join('')}</select></label>
-        <label>Move Wi-Fi clients to<select id=backup></select></label>
+        <label>Move Wi-Fi clients to<select id=backup aria-describedby=simHint></select></label>
         <label>Traffic demand<select id=demand><option value="0.5">50%</option><option value="1" selected>100%</option><option value="1.5">150%</option><option value="2">200%</option><option value="3">300%</option></select></label></div>
+        <p id=simHint></p><small>100% uses captured traffic. 200% doubles demand for every connected device.</small>
         <div id=impactSim aria-live=polite></div>
         <p>Assumes no alternate backhaul. Only Wi-Fi clients can move. Coverage and capacity are unknown. Rates show demand at the selected load.</p>
         <div class=row><small>Snapshot · ${feed.captured?new Date(feed.captured*1000).toLocaleString():'Sample data'}</small><button id=clearSim>Reset simulation</button></div>`;
@@ -560,6 +581,10 @@ function openMeshScenario(root,feed,focus,label,esc){
             const {options}=meshScenario(nodes,details,source);
             backup.innerHTML='<option value="">Keep disconnected</option>'+options.map(option).join('');
             backup.disabled=!source||!options.length;
+            get('#simHint').textContent=!source?'Choose a failed Deco to try moving clients.':
+                details[source]?.main?'A main Deco outage isolates the entire mesh in this simulation.':
+                !options.length?'No connected Deco remains outside the affected branch.':
+                'Choose a backup for wireless devices. Wired devices stay disconnected.';
         }
         const {rows,moving,stranded}=meshScenario(nodes,details,source,nodes[backup.value]?.id,Number(demand.value));
         const max=Math.max(1,...rows.map(r=>Math.max(r.node.clients.length,r.count)));
@@ -1215,13 +1240,13 @@ function nodeSpeed({down,up},compact=false){
         (compact?'':' <span>Mbps</span>')+'</span>';
 }
 
-function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null,policies=new Map()){
+function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialRoom="",roomName=null,policies=new Map(),defaults={}){
     const root=host.attachShadow({mode:'open'});
     const $=selector=>root.querySelector(selector);
     const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
     const title=s=>s&&roomName?roomName(s):s?String(s).replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase()):'Unconfirmed';
     const band=s=>({band2_4:'2.4 GHz',band5:'5 GHz',band6:'6 GHz','band5+band6':'5 + 6 GHz',wired:'Wired'}[s]||s||'—');
-    let room=initialRoom,sort='total',reverse=false,previous='';
+    let room=initialRoom,sort=defaults.order||'total',reverse=false,previous='';
     root.innerHTML=`<style>
     :host{display:block;font:14px/1.45 system-ui,sans-serif;color:#edf3ff;--muted:#a1b1c8;--mint:#52e5cf;--violet:#abb1ff}
     *{box-sizing:border-box}.bar,.links,.filters{display:flex;align-items:center;flex-wrap:wrap;gap:9px}.bar{justify-content:space-between}
@@ -1263,6 +1288,8 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     <select id=order aria-label="Order devices"><option value=total>Most traffic</option><option value=down>Download</option><option value=up>Upload</option><option value=lanMs>LAN latency</option><option value=name>Device name</option><option value=node>Mesh node</option><option value=band>Connection</option></select></div>
     <div class="bar legend"><span id=count aria-live=polite></span><span id=pathInfo></span></div>
     <div class=boostNote role=status aria-live=polite></div><div class="line head"></div><div id=rows></div><div class=foot id=note></div>`;
+    $('#scope').value=initialRoom?'online':defaults.scope||'online';
+    $('#order').value=sort;
     const boost=boostControls(root,mode,send,policies);
     const bindControls=controlDialog(root,mode,send,esc,policies,title,boost);
     const keys=['name','node','down','up','lanMs'];
@@ -1422,6 +1449,78 @@ function rate(now, before, seconds) {
     return (now - before) * 8 / seconds / 1e6;
 }
 
+function deviceDefaults(value){
+    const valid=(list,key)=>list.includes(key)?key:list[0];
+    return {
+        scope:valid(['online','active','all','offline'],value?.scope),
+        order:valid(['total','down','up','lanMs','name','node','band'],value?.order)
+    };
+}
+
+function orbitSettings({get,choose,probe,url,snapshotLabel,esc,limit}){
+    const key='orbit.deviceDefaults';
+    let prefs=deviceDefaults();
+    try{prefs=deviceDefaults(JSON.parse(localStorage.getItem(key)))}catch{}
+    const mode=url?'Live router':snapshotLabel?'Private snapshot':'Sample data';
+    function draw(body,data){
+        if(!get('.settingsPage')){
+            body.innerHTML=`<div class=settingsPage>
+                <div class=row><h2>Settings</h2><b class=modeTag>${mode}</b></div>
+                <p>${url?'Router readings refresh every five seconds. Device actions can change your network.':'Offline preview. Device controls and failover are simulated.'}</p>
+                <div class=settingsGrid>
+                <section><h3>Device list defaults</h3>
+                <p>Applies when you open Devices. Selecting a room shows its online devices.</p>
+                <label>Show<select id=prefScope><option value=online>Online</option><option value=active>Moving data</option><option value=all>All devices</option><option value=offline>Offline</option></select></label>
+                <label>Sort by<select id=prefOrder><option value=total>Most traffic</option><option value=down>Download</option><option value=up>Upload</option><option value=lanMs>LAN latency</option><option value=name>Device name</option><option value=node>Mesh node</option><option value=band>Connection</option></select></label>
+                <div class=row><small id=prefNote role=status>Changes save in this browser</small><button id=prefReset>Reset list defaults</button></div></section>
+                <section><h3>Latency measurements</h3>
+                <div class=row><b>Internet</b><span class=good id=wanSource></span></div>
+                <p>${url?'Ping sends one request every five seconds while visible. Reloading stops it. Local response includes LuCI processing time.':snapshotLabel?'Recorded once per sample. Open the live router dashboard to start a new ping.':'The demo uses sample readings and sends no pings.'}</p>
+                ${url?'<button id=prefPing></button>':''}
+                <div class=row><b>LAN latency</b><span id=localSource></span></div>
+                <p>This is the round trip to each device on your home network. A device can ignore ping and still be online.</p>
+                <button data-page=0>View traffic →</button></section>
+                <section><h3>Bandwidth and access</h3><div id=queueStatus></div>
+                <p>Smart Queue Management (SQM) limits traffic on a network interface. For one device, open Devices and choose Manage to set limits or pause internet access.</p>
+                <p>${url?'Boost can remove limits immediately. Priority requires LAN CAKE queues and the Orbit service.':'The bandwidth calculator only previews limits.'}</p>
+                <div class=row><button data-page=2>Review SQM →</button><button data-page=7>Devices →</button></div></section>
+                <section><h3>Deco and Wi-Fi</h3><div class=row><b>Deco</b><span id=meshSource></span></div>
+                <p>Use the Deco app to change wireless settings. Orbit never saves Wi-Fi passwords.</p>
+                <button data-page=9>Manage Deco →</button>
+                <h3>Simulation</h3><p>Test an outage or change traffic demand without changing network settings.</p>
+                <button data-page=8>Network map →</button></section>
+                </div></div>`;
+            const scope=get('#prefScope'),order=get('#prefOrder');
+            function sync(){scope.value=prefs.scope;order.value=prefs.order}
+            function save(next){
+                prefs=deviceDefaults(next);
+                sync();
+                try{
+                    localStorage.setItem(key,JSON.stringify(prefs));
+                    get('#prefNote').textContent='Saved in this browser.';
+                }catch{get('#prefNote').textContent='Session only · Storage unavailable.'}
+            }
+            sync();
+            scope.onchange=order.onchange=()=>save({scope:scope.value,order:order.value});
+            get('#prefReset').onclick=()=>save();
+            body.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>choose(Number(b.dataset.page)));
+            if(url)get('#prefPing').onclick=()=>{probe.internet=!probe.internet;pingLabel()};
+        }
+        function pingLabel(){
+            get('#wanSource').textContent=url?(probe.internet?'Router → 1.1.1.1':'Local response only'):snapshotLabel?'Mac → 1.1.1.1':'Sample ping';
+            if(url)get('#prefPing').textContent=probe.internet?'Stop ping':'Ping 1.1.1.1';
+        }
+        pingLabel();
+        const feed=data.deco;
+        get('#localSource').textContent=!feed?.lanProbe?'LAN latency unavailable':!url&&!snapshotLabel?'Simulated LAN ping':feed.lanSource==='mac'?'LAN ping · Mac → device':'LAN ping · Collector → device';
+        get('#meshSource').textContent=feed?(url&&Date.now()/1000-feed.captured>180?'Last known · ':'')+feed.nodes.length+' Decos':'Deco feed unavailable';
+        const queues=Object.values(data.sqm?.values||{}).filter(q=>q['.type']==='queue');
+        get('#queueStatus').innerHTML=queues.map(q=>'<div class=row><b translate=no>'+esc(q.interface)+'</b><span>'+(q.enabled==='1'?'Enabled':'Disabled')+'</span></div><div class=row><span class=good>↓ '+limit(q.download)+'</span><span class=up>↑ '+limit(q.upload)+'</span></div>').join('')||
+            (data.sqm?.values?'No interface limits reported.':'SQM queues unavailable. Check LuCI access and installed packages.');
+    }
+    return {draw,defaults:()=>prefs};
+}
+
 function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:false}) {
     const root = host.attachShadow({mode:'open'});
     const esc = v => String(v ?? '—').replaceAll('&','&amp;').replaceAll('<','&lt;')
@@ -1487,9 +1586,21 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     .top{column-gap:clamp(10px,2vw,34px)}
     @container(max-width:1020px){.top{column-gap:5px}#language{margin-left:5px}}
     @container(max-width:415px){#stamp{max-width:43%;font-size:10px;line-height:1.35}#language{padding:5px 8px;font-size:12px}}
+    #settings{font-size:13px;display:flex;align-items:center;gap:5px;padding:6px 9px}
+    #settings svg{height:16px;width:16px;background:none}
+    .settingsGrid{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin-top:20px}
+    .settingsGrid section{padding:18px;border:1px solid #2c3d55;background:#101b2b;border-radius:15px;min-width:0;overflow-wrap:anywhere}
+    .settingsGrid h3:first-child{margin-top:0}.settingsGrid h3{font-size:17px}
+    .settingsGrid p{font-size:13px;margin:8px 0 14px}.settingsGrid .row{margin-top:12px}
+    .settingsGrid button{font-size:13px;color:var(--mint)}.settingsGrid label{display:grid;gap:5px;margin-bottom:12px}
+    .settingsGrid select{width:100%;padding:10px;background:#172639;color:#edf5ff;border:1px solid #394e68;border-radius:8px;font:inherit}
+    .modeTag{color:#88e8d3;background:#133334;padding:5px 10px;border-radius:8px;font-size:12px}
+    @container(max-width:1180px){.top{flex-wrap:wrap;gap:6px;padding-top:12px}.top nav{order:3;width:100%;justify-content:space-between}.top nav button{min-height:45px}}
+    @container(max-width:690px){.settingsGrid{grid-template-columns:1fr}.settingsGrid section{padding:14px}}
+    @container(max-width:540px){.top #stamp{order:2;max-width:100%;width:100%;margin:3px 0}.top #language{margin-left:auto}.top #settings{font-size:12px}}
     </style><article class="${url?'embedded':''}">
     <header class=top><div class=brand><svg aria-hidden="true" viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="12" stroke="#52e5cf" stroke-width="4"/><ellipse cx="18" cy="18" rx="19" ry="6" transform="rotate(-37 18 18)" stroke="#949fff" stroke-width="2"/><circle cx="30" cy="8" r="3" fill="white"/></svg>Orbit</div>
-    <nav aria-label="Primary"></nav><small id=stamp></small><button type=button id=language translate=no>中文</button></header>
+    <nav aria-label="Primary"></nav><small id=stamp></small><button type=button id=language translate=no>中文</button><button id=settings><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h5m4 0h9M3 18h10m4 0h4"/><circle cx="10" cy="6" r="2.5"/><circle cx="15" cy="18" r="2.5"/></svg>Settings</button></header>
     <div id=routerHead hidden><h2>Router</h2><p id=board></p><nav id=routerNav aria-label="Router tools"></nav></div>
     <input hidden placeholder="Search leases by host, IP or MAC" aria-label="Search leases">
     <div id=body></div><div id=tools></div></article>`;
@@ -1503,6 +1614,8 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
         draw();
         if(host.getBoundingClientRect().top<0)host.scrollIntoView({block:'start'});
     };
+    const settings=orbitSettings({get,choose,probe,url,snapshotLabel,esc,limit});
+    get('#settings').onclick=()=>choose(10);
     const vitals=performancePanel(root,probe,!!url);
     const map=networkMap({root,vitals,esc,choose,history,mbps,live:!!url,storageKey:'orbit.map.'+(url?'live':snapshotLabel?'snapshot':'demo')});
     const mesh=decoManager({root,choose,esc,label:map.label,live:!!url,send});
@@ -1534,6 +1647,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
         const {board,info,net,leases,sqm} = current;
         const body=get('#body');
         const routerTab=tab>0&&tab<7;
+        get('#settings').setAttribute('aria-pressed',tab===10);
         get('#routerHead').hidden=!routerTab;
         root.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab==='router'?routerTab:Number(b.dataset.tab)===tab));
         get('input').hidden=tab!==1;
@@ -1547,12 +1661,13 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
                 const summary=document.createElement('div');
                 summary.id='deviceWan';
                 body.replaceChildren(summary,box);
-                refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample',null,send,roomFilter,map.label,policies);
+                refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample',null,send,roomFilter,map.label,policies,settings.defaults());
             }else refreshClients(feed);
             if(!get('#deviceWan').classList.contains('inspecting'))vitals.draw(get('#deviceWan'));
             return;
         }
         refreshClients=null;
+        if(tab===10)return settings.draw(body,current);
         if(tab===9){
             lastDeco=current.deco?.captured;
             return mesh.draw(body,current.deco);
