@@ -1,0 +1,49 @@
+# OpenRouter Portal
+
+A proposed router-hosted dashboard for the GL-MT6000. Review only, December 12, 2026. No package has been installed. The incomplete Mac experiment in work/mac-prototype is reference material only. Do not deploy it.
+
+## What the live portal already does
+
+The stock GL.iNet 4.8.1 Clients page shows speed, traffic, reserved IP and blocking controls. The Internet page shows individual connections. Multi-WAN tracks reachability using ping and has failover selected. The configured priority is Ethernet 1, Ethernet 2, repeater, tethering, then cellular. The first three reported online. Priority and reachability alone do not establish which path carried a specific connection.
+
+System Overview reports ARMv8, OpenWrt 21.02-SNAPSHOT, roughly 1 GB of RAM and 6.41 GB of available storage. Advanced Settings confirms LuCI is installed. This review covered stock screens and read-only API responses, not every LuCI extension.
+
+## Highest-value additions
+
+1. Combine available links, configured priority, observed active route and a timeline of outages and recoveries. Show unknown when the current route cannot be verified. Distinguish a failed reachability check from an actual switch.
+2. Make devices searchable by name, IP and MAC. Of 61 online entries, 10 showed Unknown. Add owner, room and favorites. The router classified all 61 as LAN, which cannot identify a downstream access point or prove a wired endpoint.
+3. Correlate top talkers with per-link latency, loss and queue statistics. Verify the installed SQM configuration before displaying limits. Never present a configured limit as measured throughput.
+
+## Hosting plan
+
+Prototype an installable LuCI application alongside the stock panel. Serve bundled assets from the router, reuse authenticated LuCI sessions and grant only narrow read permissions. Avoid a second login service, stored router passwords, cloud dependencies and a continuously running Mac. Keep a bounded in-memory history, label gaps after reboot and avoid frequent flash writes.
+
+Before installation verify LuCI package compatibility, access to client counters and active routing state, LAN-only exposure and an uninstall path. Check memory and CPU overhead under load. Leave router changes in the vendor UI initially. Installation and persistence through upgrades remain untested.
+
+## Mesh management — first release requirement
+
+The GL.iNet Clients screen on December 12 showed three online deco-BE11000 entries, three deco-X60 entries and one Eero Home entry. Names are discovery hints. Confirm each system and main node with its controller before drawing links. Keep separate mesh networks separate. Verify AP or router mode, firmware, and whether the Flint can reach the management interface.
+
+| Task | Portal behavior | Evidence required |
+| --- | --- | --- |
+| Organize nodes | Assign room, friendly name and expected network. Store portal labels separately from device settings. | Stable device identity and user confirmation |
+| Find a client | Search once across router and mesh. Show serving node, radio band and last association when available. | Timestamped controller association, never inferred from LAN classification |
+| Diagnose coverage | Show wired or wireless backhaul, parent, signal when available and clients affected by node loss. Compare node events with WAN changes. | Controller topology and fresh status. Distinguish expired access from an offline node. |
+| Manage a node | Offer rename and single-node reboot where verified. Show affected clients, confirm the exact node and verify recovery. Never substitute a network-wide reboot. | Authenticated vendor support for the particular model, mode and firmware |
+| Manage clients | Show available priority, roaming and access controls by provider. Identify where the policy applies. | Confirm supported operations and read back changes. Route unsupported actions to the vendor UI. |
+
+Run integration code on the Flint. Keep the portal usable without cloud access. Use separate vendor authorization, never reuse the router password. If access expires, mark data stale and disable direct changes. Vendor handoffs must be labeled, and do not count as implemented native controls.
+
+First integration test: compare one known client and its serving node against the Deco app, then verify that loss of controller access leaves router monitoring usable. Verify eero ownership and role separately. No vendor sessions or write operations have been tested.
+
+References: [TP-Link Deco web controls](https://community.tp-link.com/en/home/kb/detail/412520), [Deco app controls](https://www.tp-link.com/us/support/faq/1593/), [eero health checks](https://support.eero.com/hc/en-us/articles/218036883-What-is-the-network-health-check-feature).
+
+## Interactive preview
+
+Open preview/index.html directly. The single-file preview has no external dependencies. All associations, traffic and incidents are illustrative.
+
+- [NetAlertX network tree](https://docs.netalertx.com/NETWORK_TREE/) inspired the highlighted parent path. Try Devices → Phone 5-2. Live mode must distinguish a configured parent from a measured route.
+- [Uptime Kuma heartbeat bar](https://github.com/louislam/uptime-kuma/blob/master/src/components/HeartbeatBar.vue) inspired the one-minute status blocks. In Activity, compare the two sample incidents. Future collectors must represent missing checks separately from failure.
+- [OpenWISP monitoring](https://openwisp.io/docs/dev/monitoring/user/intro.html) inspired correlated client, link and signal views. Try a mesh node → View connected clients. Real client associations require mesh controller data.
+
+These projects informed the interaction design. None needs to run on the router.
