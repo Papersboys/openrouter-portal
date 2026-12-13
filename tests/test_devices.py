@@ -17,11 +17,15 @@ class ClientTests(unittest.TestCase):
         self.assertIsNone(rows[3]['up'])
 
     def test_capture(self):
-        from types import SimpleNamespace
         class Mock:
-            def get_device_list(self):
-                return [SimpleNamespace(mac='A',custom_nickname='Room',nickname='')]
             def request(self,path,method,params):
-                assert (path,method,params['operation'])==('admin/client','client_list','read')
-                return {'client_list':[dict(mac='11',online=True)]}
-        self.assertEqual(collect(Mock())['clients'][0]['node'],'Room')
+                assert params['operation']=='read'
+                if method=='device_list':
+                    return {'device_list':[dict(mac='A',custom_nickname='Um9vbQ==',nickname='')]}
+                if method=='client_list':
+                    return {'client_list':[dict(mac='11',online=True)]}
+                raise ValueError('optional endpoint unavailable')
+        snapshot=collect(Mock())
+        self.assertEqual(snapshot['clients'][0]['node'],'Room')
+        self.assertIsNone(snapshot['system']['radios'])
+        self.assertNotIn('rebootEnabled',snapshot)

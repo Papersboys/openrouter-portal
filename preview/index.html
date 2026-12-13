@@ -13,8 +13,12 @@ footer{text-align:center;font-size:12px;color:#99a9bf;margin:18px 0 30px}
 </style>
 </head>
 <body>
-<main><div id="host"></div><footer>Offline dashboard · Failover, speed limits and internet access changes are simulated. Room labels stay in this browser.</footer></main>
+<main><div id="host"></div><footer>Offline dashboard · Failover, reboots and device controls are simulated. Room labels stay in this browser.</footer></main>
 <script>
+function clientCount(n){
+    return n+' '+(n===1?'client':'clients');
+}
+
 function meshLoad(feed){
     const online=feed.clients.filter(c=>c.online);
     return [...new Set(feed.nodes)].map((id,i)=>{
@@ -149,7 +153,7 @@ function networkMap({root,esc,choose,history,mbps,storageKey,live}){
         function nodeButton(n){
             const [x,y]=points[n.i];
             const meta=feed.details?.[n.id];
-            return '<button data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'" style="--tone:'+colors[n.i%6]+';left:'+x+'%;top:'+y+'%">'+art(n.i+1,meta?.model?.includes('BE'))+'<b>'+esc(label(n.id))+'</b><small>'+n.clients.length+' clients'+(signal?' · '+Math.round(n.share*100)+'%':'')+'</small></button>';
+            return '<button data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'" style="--tone:'+colors[n.i%6]+';left:'+x+'%;top:'+y+'%">'+art(n.i+1,meta?.model?.includes('BE'))+'<b>'+esc(label(n.id))+'</b><small>'+clientCount(n.clients.length)+(signal?' · '+Math.round(n.share*100)+'%':'')+'</small></button>';
         }
         const model=data.board?.model?.replace(/^GL.iNet /,'')||'Gateway';
         const pencil='<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/></svg>';
@@ -159,7 +163,7 @@ function networkMap({root,esc,choose,history,mbps,storageKey,live}){
             <div class=row><b>Mesh topology</b><div class=switch><button id=normal aria-pressed="${!signal}">Nodes</button><button id=weight aria-pressed="${signal}">Client load</button></div></div>
             ${grid?'<div class="tiles mesh">'+nodes.map(n=>'<button data-pick="'+n.i+'"><span class=pod></span>'+esc(label(n.id))+'<small>'+n.clients.length+' devices</small></button>').join('')+'</div>':
             '<div class=stars><svg class=orbits viewBox="0 0 1000 500" preserveAspectRatio="none" fill="none" aria-hidden="true">'+lines()+'</svg><button class=hub style="left:50%;top:49%" id=gateway>'+art(0)+'<b>'+esc(model)+'</b><small>Gateway ↗</small></button>'+nodes.map(nodeButton).join('')+'</div>'}
-            <small class=status>Logical map · Backhaul type unverified${count<online?' · '+(online-count)+' unassigned':''}</small>
+            <small class=status>Logical map · See Deco for reported uplinks${count<online?' · '+(online-count)+' unassigned':''}</small>
             </div><div class=loadBox><div class=row><h3>Client load</h3><small>${online} online</small></div>
             ${nodes.map(n=>'<button class=loadBar data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'" style="--tone:'+colors[n.i%6]+'"><span class=row><span>'+esc(label(n.id))+'</span><b>'+n.clients.length+' · '+Math.round(n.share*100)+'%</b></span><i><em style="width:'+100*n.share+'%"></em></i></button>').join('')}
             <div class=nodeSummary><div class=row><h3>${esc(label(focus.id))}</h3><button id=editRoom aria-label="Edit room label" title="Edit room label" class=editIcon>${pencil}</button></div>
@@ -167,7 +171,7 @@ function networkMap({root,esc,choose,history,mbps,storageKey,live}){
             <div ${editing?'':'hidden'}><label>Room label<input id=roomName maxlength=32 value="${esc(label(focus.id))}"></label>
             <div class=row><button id=saveName>Save label</button><button id=resetName>Reset</button><button id=cancelName>Cancel</button></div></div>
             <small role=status>${esc(notice)}</small>
-            <button class=primary id=goClients>View ${focus.clients.length} clients →</button></div></div></div>
+            <button id=goDeco style="width:100%;margin-top:8px">Manage Deco →</button><button class=primary id=goClients>View ${clientCount(focus.clients.length)} →</button></div></div></div>
             <p class="${stale?'warn':''}" style="font-size:12px">Deco · ${esc(stamp)}</p>`:
             '<div class=loadBox><h3>Waiting for Deco data</h3><p>Start the Deco collector to display room assignments and client load.</p><button id=inventory>Browse DHCP candidates</button></div>')+
             '<div class="row chartTitle"><h3>Interface traffic</h3><small>Hover or tap to inspect · Mbps</small></div><div class=plots></div>';
@@ -179,6 +183,7 @@ function networkMap({root,esc,choose,history,mbps,storageKey,live}){
             });
             $('#weight').onclick=()=>{signal=true;draw(body,data)};
             $('#normal').onclick=()=>{signal=false;draw(body,data)};
+            $('#goDeco').onclick=()=>choose(9,focus.id);
             $('#editRoom').onclick=()=>{editing=true;notice='';draw(body,data);$('#roomName').select()};
             $('#cancelName').onclick=()=>{editing=false;notice='';draw(body,data)};
             if($('#gateway'))$('#gateway').onclick=()=>choose(5);
@@ -226,6 +231,201 @@ function networkMap({root,esc,choose,history,mbps,storageKey,live}){
         });
     }
     return {draw,label};
+}
+// Controller values are untrusted. Only allow links to the collector's private IPv4 host.
+function decoPortal(host){
+    if(typeof host!=='string'||!/^\d+\.\d+\.\d+\.\d+$/.test(host))return null;
+    const octets=host.split('.').map(Number);
+    if(octets.join('.')!==host||octets.some(n=>n>255))return null;
+    const [a,b]=octets;
+    if(a===10||a===192&&b===168||a===172&&b>=16&&b<=31)
+        return 'https://'+host+'/webpages/index.html#networkMap';
+    return null;
+}
+
+function decoReview(feed,id,live,now=Date.now()/1000){
+    const node=feed.details?.[id];
+    if(!node||node.role!=='slave'||node.main)return 'Select a satellite. The main Deco stays online.';
+    if(node.status!=='connected'||!node.ip||!node.mac)return 'This satellite has no verified connection.';
+    if(Object.values(feed.details).some(v=>v.parent===id))return 'Another Deco links through this unit. Review its downstream devices in TP-Link.';
+    if(live&&(!feed.captured||now-feed.captured>180||now<feed.captured))return 'Wait for a fresh Deco reading.';
+    if(live&&!feed.rebootEnabled)return 'Reboot is disabled. The collector requires --repeat --enable-reboot.';
+    return '';
+}
+
+function decoReport(feed){
+    // Export a fixed set of diagnostics. Never copy whole controller records.
+    const info=feed.system||{};
+    const units=meshLoad(feed).map(n=>{
+        const d=feed.details?.[n.id]||{};
+        return {unit:n.i+1,model:d.model,hardware:d.hardware,firmware:d.firmware,
+            role:d.role,status:d.status,internet:d.internet,clients:n.clients.length,
+            parent:feed.nodes.includes(d.parent)?feed.nodes.indexOf(d.parent)+1:null,
+            bands:d.bands,signal:d.signal};
+    });
+    const radios=(info.radios||[]).map(({band,guest,enabled,channel,width})=>
+        ({band,guest,enabled,channel,width}));
+    return {captured:feed.captured||null,mode:info.mode,cpu:info.load?.cpu_usage,
+        memory:info.load?.mem_usage,units,radios};
+}
+
+function decoManager({root,choose,esc,label,live,send}){
+    let chosen,section=0,reveal=false,notice='',pending=false,review=null,failed=false;
+    const names=['Nodes','Wi-Fi','Maintenance'];
+    const bands={band2_4:'2.4 GHz',band5:'5 GHz',band5_1:'5 GHz',band5_2:'5 GHz · 2',band6:'6 GHz',iot:'IoT',mlo:'MLO',wired:'Ethernet',ethernet:'Ethernet'};
+    const band=k=>Object.hasOwn(bands,k)?bands[k]:k;
+    const style=document.createElement('style');
+    style.textContent=`
+    .deco{overflow-wrap:anywhere}.deco h3{margin:0}.deco .tabs{margin:18px 0}
+    .deco .tabs button[aria-pressed=true],.deco .accent{background:#94e5d5;color:#082629;font-weight:650}
+    .deco .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
+    .deco .stats strong{font-size:19px;line-height:1.3;margin-top:6px}
+    .deco .stats i,.deco .load{display:block;height:4px;border-radius:8px;background:#2a394e;margin-top:10px;overflow:hidden}
+    .deco em{display:block;height:100%;background:#91e8d4;border-radius:6px}
+    .deco .stats div:last-child em{background:#aca7f5}
+    .deco .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+    .deco .units{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .deco .units button{min-width:0;text-align:left;padding:16px;display:grid;gap:8px;align-content:start;background:#111c2c;border-radius:14px}
+    .deco .units button[aria-pressed=true]{border-color:#71d8be;background:#142f34}
+    .deco .units button:hover{border-color:#71d8be}
+    .deco .units b{font-size:16px}.deco .pod{width:24px;height:30px;display:block}
+    .deco .sheet{padding:20px;border:1px solid #2a394e;border-radius:16px;background:#101b2b;min-width:0}
+    .deco dl{margin:12px 0 16px}.deco dl div{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid #243348}
+    .deco dt{color:#aabbd1}.deco dd{margin:0;text-align:right;max-width:67%}
+    .deco .radio{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin:14px 0}
+    .deco .radio b{font-size:16px}.deco .radio .sheet{padding:16px}.deco .radio p{margin-bottom:0}
+    .deco .danger{color:#ffbf94;border-color:#91583d}.deco .review{padding:14px;border-radius:12px;border:1px solid #80553f;margin-top:16px}
+    .deco .impact{max-height:140px;overflow:auto;margin:14px 0}.deco button:disabled{opacity:.6;cursor:default}
+    @container(max-width:830px){.deco .split{grid-template-columns:1fr}.deco .stats{grid-template-columns:1fr 1fr}.deco .units{grid-template-columns:repeat(3,minmax(0,1fr))}}
+    @container(max-width:530px){.deco .units{grid-template-columns:repeat(2,minmax(0,1fr))}.deco .units button,.deco .sheet{padding:12px}.deco .stats strong{font-size:16px}.deco .tabs{gap:6px}.deco .tabs button{font-size:13px}}
+    `;
+    root.append(style);
+    function draw(body,feed){
+        const $=q=>body.querySelector(q);
+        if(!feed?.nodes?.length){
+            body.innerHTML='<div class=loadBox><h2>Deco management</h2><p>No Deco data yet. Start the collector to read node status, Wi-Fi bands and client associations.</p><button>Browse DHCP candidates</button></div>';
+            $('button').onclick=()=>choose(6);
+            return;
+        }
+        const nodes=meshLoad(feed),details=feed.details||{},system=feed.system||{};
+        const focus=nodes.find(n=>n.id===chosen)||nodes.find(n=>details[n.id]?.main)||nodes[0];
+        const id=chosen=focus.id,d=details[id]||{},portal=decoPortal(feed.controller);
+        const online=nodes.filter(n=>details[n.id]?.status==='connected').length;
+        const stale=live&&Date.now()/1000-feed.captured>180;
+        const stamp=feed.captured?new Date(feed.captured*1000).toLocaleString():'Sample data';
+        const pair=(key,val)=>'<div><dt>'+esc(key)+'</dt><dd>'+esc(val||'—')+'</dd></div>';
+        const stat=(k,v,n)=>'<div class=tile><small>'+k+'</small><strong>'+esc(v)+'</strong>'+
+            (Number.isFinite(n)?'<i><em style="width:'+Math.min(100,Math.max(0,n))+'%"></em></i>':'')+'</div>';
+        const gauge=(k,n)=>stat(k,Number.isFinite(n)?n+'%':'—',n);
+        const state=v=>v===true?'<span class=good>On</span>':v===false?'Off':'Unknown';
+        const link=portal?'<a target="_blank" rel="noopener noreferrer" href="'+portal+'">Open Deco portal ↗</a>':'';
+        const title=esc(label(id));
+        const status=n=>n.status==='connected'?'<small class=good>● Connected</small>':'<small class=warn>'+esc(n.status||'Unknown')+'</small>';
+        function units(){
+            return '<div class=units>'+nodes.map(n=>{
+                const item=details[n.id]||{};
+                return '<button data-unit="'+n.i+'" aria-pressed="'+(n.id===id)+'"><span class=row><i class=pod></i>'+status(item)+'</span><b>'+esc(label(n.id))+'</b><small>'+esc(item.model||'Deco')+(item.main?' · Main':'')+' · '+clientCount(n.clients.length)+'</small><i class=load><em style="width:'+n.share*100+'%"></em></i></button>';
+            }).join('')+'</div>';
+        }
+        function rates(key){
+            const vals=focus.clients.map(c=>c[key]).filter(Number.isFinite);
+            return vals.length?vals.reduce((a,b)=>a+b,0).toLocaleString()+' KB/s'+(vals.length<focus.clients.length?' (partial)':''):'—';
+        }
+        function nodeInfo(){
+            const signal=(d.bands||[]).map(b=>band(b)+(d.signal?.[b]!=null?' · level '+d.signal[b]:'')).join(' / ');
+            return '<div class=split>'+units()+'<div class=sheet id=unitInfo><div class=row><h2>'+title+'</h2>'+status(d)+'</div><dl>'+
+                pair('Role',d.main?'Main Deco':d.role==='slave'?'Satellite':d.role)+pair('Model / hardware',[d.model,d.hardware].filter(Boolean).join(' · '))+
+                pair('Firmware',d.firmware)+pair('IP address',d.ip)+pair('MAC address',d.mac)+pair('Internet',d.internet)+
+                (d.main?'':pair('Parent',d.parent?label(d.parent):'Unreported')+pair('Uplink',signal||'Unreported'))+
+                pair('Client download',rates('down'))+pair('Client upload',rates('up'))+
+                '</dl><div class=row><button class=accent id=showClients>View '+clientCount(focus.clients.length)+' →</button><button id=manageUnit>Manage unit</button></div></div></div>';
+        }
+        function wifi(){
+            const rows=system.radios||[];
+            return '<div class=row><h3>Wireless networks</h3>'+(rows.length?'<button id=ssids>'+(reveal?'Hide':'Show')+' network names</button>':'')+'</div><div class=radio>'+
+                (rows.map(r=>'<div class=sheet><div class=row><b>'+esc(band(r.band))+(r.guest?' · Guest':'')+'</b>'+state(r.enabled)+'</div>'+
+                (reveal?'<p>'+esc(r.ssid||'Name unavailable')+'</p>':'')+
+                '<p>'+esc([r.channel?'Channel '+r.channel:'',r.width].filter(Boolean).join(' · ')||(r.guest?'Guest network':r.band==='mlo'?'Multi-Link Operation':r.band==='iot'?'IoT network':'Channel unavailable'))+'</p></div>').join('')||'<p>No wireless settings reported by this controller.</p>')+
+                '</div><p>Use the Deco app to change wireless settings. Orbit never saves Wi-Fi passwords.</p>';
+        }
+        function maintenance(){
+            const reason=decoReview(feed,id,live),clock=system.clock||{};
+            const connected=focus.clients.length;
+            const systemLinks='<div class=sheet><h3>Controller tools</h3><dl>'+
+                pair('Internet link',system.internet?.link)+pair('IPv4 / IPv6',[system.internet?.ipv4,system.internet?.ipv6].map(v=>v||'—').join(' / '))+
+                pair('Deco clock',[clock.date,clock.time,clock.tz_region||clock.timezone].filter(Boolean).join(' '))+
+                pair('Log categories',system.logs?.join(' · '))+'</dl>'+
+                '<a id=report download="orbit-deco.json">Download diagnostics ↓</a><p>Includes firmware, signal, client counts and channels. Omits names and addresses.</p>'+
+                '<p>For firmware upgrades, time settings or a system log export, open <b>Advanced → System</b> in the TP-Link portal. Owner sign-in may be required.</p>'+link+'</div>';
+            return '<div class=split><div class=sheet><div class=row><h2>'+title+'</h2><button id=changeUnit>Change unit</button></div><dl>'+
+                pair('Model',d.model)+pair('Firmware',d.firmware)+pair('MAC address',d.mac)+pair('IP address',d.ip)+'</dl>'+
+                '<b>'+clientCount(connected)+' directly attached</b><div class=impact>'+focus.clients.map(c=>esc(c.name)).join(' · ')+'</div>'+
+                (reason?'<p class=warn>'+esc(reason)+'</p>':'<button class=danger id=reviewRestart>'+(live?'Review reboot':'Simulate reboot')+'</button>')+
+                '<div id=confirmUnit></div><p role=status class="'+(failed?'warn':'good')+'">'+esc(notice)+'</p></div>'+systemLinks+'</div>';
+        }
+        body.innerHTML='<div class=deco><div class=row><h2>Deco management</h2><small class="'+(stale?'warn':'')+'">'+esc((stale?'Last known · ':'')+stamp)+'</small></div>'+
+            '<div class=stats>'+stat('Connected units',nodes.some(n=>details[n.id]?.status)?online+' / '+nodes.length:'—')+
+            stat('Operating mode',system.mode==='AP'?'Access point':system.mode)+gauge('Main Deco CPU',system.load?.cpu_usage)+gauge('Main Deco memory',system.load?.mem_usage)+'</div>'+
+            '<nav class=tabs aria-label="Deco tools">'+names.map((n,i)=>'<button data-section="'+i+'" aria-pressed="'+(i===section)+'">'+n+'</button>').join('')+'</nav>'+
+            [nodeInfo,wifi,maintenance][section]()+'</div>';
+        function switchTo(i){
+            review=null;notice='';section=i;reveal=false;draw(body,feed);
+        }
+        body.querySelectorAll('[data-section]').forEach(b=>b.onclick=()=>switchTo(+b.dataset.section));
+        body.querySelectorAll('[data-unit]').forEach(b=>b.onclick=()=>{
+            chosen=nodes[b.dataset.unit].id;switchTo(0);
+            const panel=$('#unitInfo');
+            if(panel.getBoundingClientRect().top>=innerHeight*.55)panel.scrollIntoView({block:'start'});
+        });
+        if($('#showClients'))$('#showClients').onclick=()=>choose(7,id);
+        if($('#manageUnit'))$('#manageUnit').onclick=()=>{
+            switchTo(2);
+            if($('.deco').getBoundingClientRect().top<0)$('.deco').scrollIntoView({block:'start'});
+        };
+        if($('#changeUnit'))$('#changeUnit').onclick=()=>switchTo(0);
+        if($('#ssids'))$('#ssids').onclick=()=>{reveal=!reveal;draw(body,feed)};
+        if($('#report')){
+            $('#report').href='data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(decoReport(feed),null,2));
+        }
+        if(!$('#reviewRestart'))review=null;
+        if($('#reviewRestart')){
+            const start=$('#reviewRestart');
+            start.disabled=pending;
+            start.onclick=()=>{
+                review={id,captured:feed.captured,mac:d.mac};
+                notice='';draw(body,feed);
+            };
+            if(review&&(review.id!==id||review.captured!==feed.captured||review.mac!==d.mac)){
+                review=null;$('[role=status]').textContent='Snapshot changed. Review again.';
+            }
+            if(review){
+                start.hidden=true;
+                $('#confirmUnit').innerHTML='<div class=review><b>Restart '+title+' only?</b><p>'+clientCount(focus.clients.length)+' may disconnect. Other devices may also rely on this satellite.</p><p class=warn>'+
+                    (live?'Check the MAC above. Firmware support is experimental.':'Simulation only. No command will be sent.')+'</p><div class=row><button id=cancelRestart>Cancel</button><button class=danger id=restart>'+(live?'Reboot this satellite':'Confirm simulation')+'</button></div></div>';
+                $('#cancelRestart').onclick=()=>switchTo(2);
+                $('#restart').onclick=async()=>{
+                    if(pending)return;
+                    pending=true;failed=false;review=null;notice='Reviewing satellite…';draw(body,feed);
+                    let message;
+                    try{
+                        if(live){
+                            const res=await send({action:'deco-reboot',mac:d.mac,ip:d.ip,count:focus.clients.length,captured:feed.captured});
+                            if(!res?.accepted)throw Error('Check Deco status before retrying.');
+                        }
+                        message=live?'Request accepted. Check the next readings for reconnection.':'Simulation complete. '+clientCount(focus.clients.length)+' could lose their connection. No reboot sent.';
+                    }catch(e){failed=true;message=e.message||'Check Deco status before retrying.'}
+                    pending=false;
+                    if(chosen===id&&section===2){
+                        notice=message;
+                        const result=$('.deco [role=status]');
+                        if(result){result.className=failed?'warn':'good';result.textContent=message}
+                        if($('#reviewRestart'))$('#reviewRestart').disabled=false;
+                    }
+                };
+            }
+        }
+    }
+    return {draw,open(id){if(id)chosen=id;review=null;section=0;notice='';reveal=false}};
 }
 function controlDialog(root, mode, send, esc, states=new Map(), title=node=>node) {
     const demo = mode!=='live';
@@ -521,7 +721,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
     const mbps = v => v == null ? '—' : v.toFixed(2);
     const age = n => Number.isFinite(n) ? Math.floor(n/86400)+'d '+Math.floor(n/3600%24)+'h '+Math.floor(n/60%60)+'m' : '—';
     const limit = n => !Number.isFinite(+n) || n == null ? '—' : +n === 0 ? 'Off' : (+n/1000)+' Mbps';
-    let lastQueues, current = {}, prev = null, history = new Map(), selected = '', tab = 8, refreshClients, roomFilter="";
+    let lastQueues,lastDeco, current = {}, prev = null, history = new Map(), selected = '', tab = 8, refreshClients, roomFilter="";
     const docs = [
         ['Interfaces','network/network'],['Routes','status/routes'],['DNS & DHCP','network/dhcp'],
         ['Wireless','network/wireless'],['Channel analysis','status/channel_analysis'],
@@ -572,29 +772,32 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
     #body{min-width:0}
     #routerNav{margin:15px 0 20px}
     [hidden]{display:none!important}
-    @container(max-width:870px){.top{flex-wrap:wrap;gap:0;padding-top:13px;margin-bottom:17px}.top nav{width:100%;order:3;gap:6px;justify-content:space-between}.top nav button{min-height:50px;font-size:13px;padding:0 3px}.brand{font-size:20px}.brand svg{width:28px}.top nav svg{width:16px}.top #stamp{font-size:11px}.top nav button{gap:5px}}
-    @container(max-width:420px){.top nav svg{display:none}.top nav{gap:1px}.top nav button{font-size:12px}#stamp{max-width:65%}}
+    @container(max-width:1020px){.top{flex-wrap:wrap;gap:0;padding-top:13px;margin-bottom:17px}.top nav{width:100%;order:3;gap:6px;justify-content:space-between}.top nav button{min-height:50px;font-size:13px;padding:0 3px}.brand{font-size:20px}.brand svg{width:28px}.top nav svg{width:16px}.top #stamp{font-size:11px}.top nav button{gap:5px}}
+    @container(max-width:510px){.top nav svg{display:none}.top nav{gap:1px}.top nav button{font-size:12px}#stamp{max-width:65%}}
     </style><article class="${url?'embedded':''}">
     <header class=top><div class=brand><svg aria-hidden="true" viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="12" stroke="#52e5cf" stroke-width="4"/><ellipse cx="18" cy="18" rx="19" ry="6" transform="rotate(-37 18 18)" stroke="#949fff" stroke-width="2"/><circle cx="30" cy="8" r="3" fill="white"/></svg>Orbit</div>
     <nav aria-label="Primary"></nav><small id=stamp></small></header>
     <div id=routerHead hidden><h2>Router</h2><p id=board></p><nav id=routerNav aria-label="Router tools"></nav></div>
     <input hidden placeholder="Search leases by host, IP or MAC" aria-label="Search leases">
     <div id=body></div><div id=tools></div></article>`;
-    const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Inventory','Devices','Network map'];
+    const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Inventory','Devices','Network map','Deco'];
     const events=[], policies=new Map();
     const choose=(i,iface)=>{
         tab=i;if(i===0&&iface)selected=iface;
+        if(i===9)mesh.open(iface);
         if(i===7){roomFilter=iface||'';refreshClients=null}
         draw();
         if(host.getBoundingClientRect().top<0)host.scrollIntoView({block:'start'});
     };
     const map=networkMap({root,esc,choose,history,mbps,live:!!url,storageKey:'orbit.map.'+(url?'live':snapshotLabel?'snapshot':'demo')});
+    const mesh=decoManager({root,choose,esc,label:map.label,live:!!url,send});
     const overview=overviewUI({get,esc,mbps,age,history,choose,storageKey:'orbit.rooms.'+(url?'live':snapshotLabel?'snapshot':'demo')});
     const icon=[
         'M1 12h5l4-9 4 18 4-9h5',null,null,null,null,
         'M3 12h18v8H3zM6 12 3 4m15 8 3-8M6 16h1m3 0h1',
         null,'M2 4h14v12H2zM9 16v4m-4 0h8M18 9h4v11h-4z',
-        'M9 3h6v6H9zM2 16h6v5H2zM16 16h6v5h-6zM12 9v4M5 16v-3h14v3'
+        'M9 3h6v6H9zM2 16h6v5H2zM16 16h6v5h-6zM12 9v4M5 16v-3h14v3',
+        'M5 6a7 3 0 1 1 14 0a7 3 0 1 1-14 0v12a7 3 0 1 0 14 0V6M11 17h2'
     ];
     function addTab(container,i,primary){
         const b=document.createElement('button');
@@ -605,7 +808,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
         b.onclick=()=>choose(i);
         get(container).append(b);
     }
-    [8,7,0,5].forEach(i=>addTab('.top nav',i,true));
+    [8,9,7,0,5].forEach(i=>addTab('.top nav',i,true));
     [5,6,1,2,3,4].forEach(i=>addTab('#routerNav',i,false));
     get('input').oninput=draw;
     const tile = (name,v,sub='') => '<div class=tile><small>'+esc(name)+'</small><strong>'+esc(v)+'</strong>'+esc(sub)+'</div>';
@@ -632,6 +835,10 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
             return;
         }
         refreshClients=null;
+        if(tab===9){
+            lastDeco=current.deco?.captured;
+            return mesh.draw(body,current.deco);
+        }
         if(tab===8)return map.draw(body,current);
         if(tab===4){body.textContent='';return}
         const missing = what => '<p class=warn>'+what+' unavailable. Check LuCI access and installed packages.</p>';
@@ -703,6 +910,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
         prev={now,devices:data.devices,names:new Map(list.map(i=>[i.interface,i.l3_device||i.device]))};
         get('#board').textContent=[data.board?.model,data.board?.release?.description].filter(Boolean).join(' · ')||'Board information unavailable';
         get('#stamp').textContent=url?'Last check '+new Date().toLocaleTimeString():snapshotLabel||'Sample data · Offline';
+        if(tab===9 && get('.deco') && current.deco?.captured && current.deco.captured===lastDeco && Date.now()/1000-current.deco.captured<=180)return;
         if(tab===8 && get('#roomName') && (root.activeElement===get('#roomName') || get('#roomName').value!==get('#roomName').defaultValue))return;
         if((tab===8||tab===0) && get('.inspecting'))return;
         if(tab===6 && get('#alias') && root.activeElement===get('#alias'))return;
@@ -723,8 +931,20 @@ function sampleDevices(){
             band:['band2_4','band5','band6'][j%3],down:j%3===0?i*51+j:0,up:j%3===0?i*3+j:0});
     }
     const nodes=names.slice(1,7);
-    const details=Object.fromEntries(nodes.map((n,i)=>[n,{model:i<3?'BE11000':'X60',main:i===0}]));
-    return {clients,nodes,details};
+    const details=Object.fromEntries(nodes.map((n,i)=>[n,{
+        model:i<3?'BE11000':'X60',main:i===0,role:i?'slave':'master',status:'connected',
+        firmware:i<3?'1.2.0 (sample)':'1.5.0 (sample)',hardware:'V1',internet:'online',
+        mac:'02:00:00:00:00:0'+i,ip:'192.0.2.'+(20+i),parent:i?nodes[0]:null,
+        bands:i?i<3?['band5','band6']:['band2_4','band5']:[],signal:{band2_4:2,band5:3,band6:2}
+    }]));
+    return {clients,nodes,details,system:{
+        mode:'AP',load:{cpu_usage:16,mem_usage:38},internet:{link:'plugged',ipv4:'online',ipv6:'offline'},
+        clock:{time:'12:00',tz_region:'UTC'},logs:['ALL','ERROR','WARNING','INFO'],
+        radios:['band2_4','band5_1','band6','iot','mlo'].map((band,i)=>({
+            band,ssid:['Example','Example','Example','Home IoT','Home MLO'][i],enabled:i!==3,
+            channel:[1,44,85][i],width:['HT20','HT80','HT160'][i]
+        })).concat([{band:'band5_1',ssid:'Visitors',guest:true,enabled:false}])
+    }};
 }
 function showOpenWrt(){
     const host=document.getElementById('host');

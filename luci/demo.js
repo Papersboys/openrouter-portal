@@ -9,8 +9,20 @@ function sampleDevices(){
             band:['band2_4','band5','band6'][j%3],down:j%3===0?i*51+j:0,up:j%3===0?i*3+j:0});
     }
     const nodes=names.slice(1,7);
-    const details=Object.fromEntries(nodes.map((n,i)=>[n,{model:i<3?'BE11000':'X60',main:i===0}]));
-    return {clients,nodes,details};
+    const details=Object.fromEntries(nodes.map((n,i)=>[n,{
+        model:i<3?'BE11000':'X60',main:i===0,role:i?'slave':'master',status:'connected',
+        firmware:i<3?'1.2.0 (sample)':'1.5.0 (sample)',hardware:'V1',internet:'online',
+        mac:'02:00:00:00:00:0'+i,ip:'192.0.2.'+(20+i),parent:i?nodes[0]:null,
+        bands:i?i<3?['band5','band6']:['band2_4','band5']:[],signal:{band2_4:2,band5:3,band6:2}
+    }]));
+    return {clients,nodes,details,system:{
+        mode:'AP',load:{cpu_usage:16,mem_usage:38},internet:{link:'plugged',ipv4:'online',ipv6:'offline'},
+        clock:{time:'12:00',tz_region:'UTC'},logs:['ALL','ERROR','WARNING','INFO'],
+        radios:['band2_4','band5_1','band6','iot','mlo'].map((band,i)=>({
+            band,ssid:['Example','Example','Example','Home IoT','Home MLO'][i],enabled:i!==3,
+            channel:[1,44,85][i],width:['HT20','HT80','HT160'][i]
+        })).concat([{band:'band5_1',ssid:'Visitors',guest:true,enabled:false}])
+    }};
 }
 function showOpenWrt(){
     const host=document.getElementById('host');

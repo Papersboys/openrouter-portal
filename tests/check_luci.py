@@ -1,0 +1,37 @@
+from pathlib import Path
+from lupa.lua51 import LuaRuntime
+lua=LuaRuntime()
+lua.execute("""
+local ctx={authuser='root',authtoken='test-token'}
+local test={token='test-token',peer='192.0.2.5',actor='root',method='POST'}
+package.loaded['luci.dispatcher']={context=ctx}
+package.loaded['luci.http']={
+ getenv=function(k) if k=='REQUEST_METHOD' then return test.method else return test.peer end end,
+ formvalue=function(k) if k=='token' then return test.token else return 'fixture' end end,
+ status=function(s) test.code=s end,
+ header=function() end,prepare_content=function() end,write_json=function(v) test.response=v end
+}
+package.loaded['luci.jsonc']={
+ parse=function(x) if x=='fixture' then return {action=test.action,peer='untrusted'} else return {state={accepted=true}} end end,
+ stringify=function(x) assert(x.peer==test.peer) return 'request' end
+}
+package.loaded['nixio']={socket=function()
+ return {connect=function(self,path) test.path=path return test.connect end,
+    setopt=function() end,send=function(self,v) return #v end,recv=function() return 'reply\\n' end,close=function() end}
+end}
+function verify(action,user,token,method,connect)
+ test.action=action;ctx.authuser=user;test.token=token;test.method=method;test.connect=connect
+ test.response=nil;test.path=nil;test.code=nil
+ luci.controller.orbit.control()
+ return test.path,test.code,test.response
+end
+""")
+lua.execute(Path('luci/controller.lua').read_text())
+verify=lua.globals().verify
+for action,folder in [('deco-reboot','orbit-deco'),('inspect','orbit-control')]:
+    path,code,response=verify(action,'root','test-token','POST',True)
+    assert path==f'/tmp/{folder}/service.sock' and response.state.accepted
+    for user,token,method in [('reader','test-token','POST'),('root','no','POST'),('root','test-token','GET')]:
+        assert verify(action,user,token,method,True)==(None,403,None)
+    assert verify(action,'root','test-token','POST',False)[2].error
+print('Lua 5.1 controller passed with mocked LuCI, socket routing, session, token and method checks')

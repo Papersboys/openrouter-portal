@@ -1,3 +1,7 @@
+function clientCount(n){
+    return n+' '+(n===1?'client':'clients');
+}
+
 function meshLoad(feed){
     const online=feed.clients.filter(c=>c.online);
     return [...new Set(feed.nodes)].map((id,i)=>{
@@ -132,7 +136,7 @@ function networkMap({root,esc,choose,history,mbps,storageKey,live}){
         function nodeButton(n){
             const [x,y]=points[n.i];
             const meta=feed.details?.[n.id];
-            return '<button data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'" style="--tone:'+colors[n.i%6]+';left:'+x+'%;top:'+y+'%">'+art(n.i+1,meta?.model?.includes('BE'))+'<b>'+esc(label(n.id))+'</b><small>'+n.clients.length+' clients'+(signal?' · '+Math.round(n.share*100)+'%':'')+'</small></button>';
+            return '<button data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'" style="--tone:'+colors[n.i%6]+';left:'+x+'%;top:'+y+'%">'+art(n.i+1,meta?.model?.includes('BE'))+'<b>'+esc(label(n.id))+'</b><small>'+clientCount(n.clients.length)+(signal?' · '+Math.round(n.share*100)+'%':'')+'</small></button>';
         }
         const model=data.board?.model?.replace(/^GL.iNet /,'')||'Gateway';
         const pencil='<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/></svg>';
@@ -142,7 +146,7 @@ function networkMap({root,esc,choose,history,mbps,storageKey,live}){
             <div class=row><b>Mesh topology</b><div class=switch><button id=normal aria-pressed="${!signal}">Nodes</button><button id=weight aria-pressed="${signal}">Client load</button></div></div>
             ${grid?'<div class="tiles mesh">'+nodes.map(n=>'<button data-pick="'+n.i+'"><span class=pod></span>'+esc(label(n.id))+'<small>'+n.clients.length+' devices</small></button>').join('')+'</div>':
             '<div class=stars><svg class=orbits viewBox="0 0 1000 500" preserveAspectRatio="none" fill="none" aria-hidden="true">'+lines()+'</svg><button class=hub style="left:50%;top:49%" id=gateway>'+art(0)+'<b>'+esc(model)+'</b><small>Gateway ↗</small></button>'+nodes.map(nodeButton).join('')+'</div>'}
-            <small class=status>Logical map · Backhaul type unverified${count<online?' · '+(online-count)+' unassigned':''}</small>
+            <small class=status>Logical map · See Deco for reported uplinks${count<online?' · '+(online-count)+' unassigned':''}</small>
             </div><div class=loadBox><div class=row><h3>Client load</h3><small>${online} online</small></div>
             ${nodes.map(n=>'<button class=loadBar data-pick="'+n.i+'" aria-pressed="'+(n===focus)+'" style="--tone:'+colors[n.i%6]+'"><span class=row><span>'+esc(label(n.id))+'</span><b>'+n.clients.length+' · '+Math.round(n.share*100)+'%</b></span><i><em style="width:'+100*n.share+'%"></em></i></button>').join('')}
             <div class=nodeSummary><div class=row><h3>${esc(label(focus.id))}</h3><button id=editRoom aria-label="Edit room label" title="Edit room label" class=editIcon>${pencil}</button></div>
@@ -150,7 +154,7 @@ function networkMap({root,esc,choose,history,mbps,storageKey,live}){
             <div ${editing?'':'hidden'}><label>Room label<input id=roomName maxlength=32 value="${esc(label(focus.id))}"></label>
             <div class=row><button id=saveName>Save label</button><button id=resetName>Reset</button><button id=cancelName>Cancel</button></div></div>
             <small role=status>${esc(notice)}</small>
-            <button class=primary id=goClients>View ${focus.clients.length} clients →</button></div></div></div>
+            <button id=goDeco style="width:100%;margin-top:8px">Manage Deco →</button><button class=primary id=goClients>View ${clientCount(focus.clients.length)} →</button></div></div></div>
             <p class="${stale?'warn':''}" style="font-size:12px">Deco · ${esc(stamp)}</p>`:
             '<div class=loadBox><h3>Waiting for Deco data</h3><p>Start the Deco collector to display room assignments and client load.</p><button id=inventory>Browse DHCP candidates</button></div>')+
             '<div class="row chartTitle"><h3>Interface traffic</h3><small>Hover or tap to inspect · Mbps</small></div><div class=plots></div>';
@@ -162,6 +166,7 @@ function networkMap({root,esc,choose,history,mbps,storageKey,live}){
             });
             $('#weight').onclick=()=>{signal=true;draw(body,data)};
             $('#normal').onclick=()=>{signal=false;draw(body,data)};
+            $('#goDeco').onclick=()=>choose(9,focus.id);
             $('#editRoom').onclick=()=>{editing=true;notice='';draw(body,data);$('#roomName').select()};
             $('#cancelName').onclick=()=>{editing=false;notice='';draw(body,data)};
             if($('#gateway'))$('#gateway').onclick=()=>choose(5);

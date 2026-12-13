@@ -13,7 +13,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
     const mbps = v => v == null ? '—' : v.toFixed(2);
     const age = n => Number.isFinite(n) ? Math.floor(n/86400)+'d '+Math.floor(n/3600%24)+'h '+Math.floor(n/60%60)+'m' : '—';
     const limit = n => !Number.isFinite(+n) || n == null ? '—' : +n === 0 ? 'Off' : (+n/1000)+' Mbps';
-    let lastQueues, current = {}, prev = null, history = new Map(), selected = '', tab = 8, refreshClients, roomFilter="";
+    let lastQueues,lastDeco, current = {}, prev = null, history = new Map(), selected = '', tab = 8, refreshClients, roomFilter="";
     const docs = [
         ['Interfaces','network/network'],['Routes','status/routes'],['DNS & DHCP','network/dhcp'],
         ['Wireless','network/wireless'],['Channel analysis','status/channel_analysis'],
@@ -64,29 +64,32 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
     #body{min-width:0}
     #routerNav{margin:15px 0 20px}
     [hidden]{display:none!important}
-    @container(max-width:870px){.top{flex-wrap:wrap;gap:0;padding-top:13px;margin-bottom:17px}.top nav{width:100%;order:3;gap:6px;justify-content:space-between}.top nav button{min-height:50px;font-size:13px;padding:0 3px}.brand{font-size:20px}.brand svg{width:28px}.top nav svg{width:16px}.top #stamp{font-size:11px}.top nav button{gap:5px}}
-    @container(max-width:420px){.top nav svg{display:none}.top nav{gap:1px}.top nav button{font-size:12px}#stamp{max-width:65%}}
+    @container(max-width:1020px){.top{flex-wrap:wrap;gap:0;padding-top:13px;margin-bottom:17px}.top nav{width:100%;order:3;gap:6px;justify-content:space-between}.top nav button{min-height:50px;font-size:13px;padding:0 3px}.brand{font-size:20px}.brand svg{width:28px}.top nav svg{width:16px}.top #stamp{font-size:11px}.top nav button{gap:5px}}
+    @container(max-width:510px){.top nav svg{display:none}.top nav{gap:1px}.top nav button{font-size:12px}#stamp{max-width:65%}}
     </style><article class="${url?'embedded':''}">
     <header class=top><div class=brand><svg aria-hidden="true" viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="12" stroke="#52e5cf" stroke-width="4"/><ellipse cx="18" cy="18" rx="19" ry="6" transform="rotate(-37 18 18)" stroke="#949fff" stroke-width="2"/><circle cx="30" cy="8" r="3" fill="white"/></svg>Orbit</div>
     <nav aria-label="Primary"></nav><small id=stamp></small></header>
     <div id=routerHead hidden><h2>Router</h2><p id=board></p><nav id=routerNav aria-label="Router tools"></nav></div>
     <input hidden placeholder="Search leases by host, IP or MAC" aria-label="Search leases">
     <div id=body></div><div id=tools></div></article>`;
-    const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Inventory','Devices','Network map'];
+    const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Inventory','Devices','Network map','Deco'];
     const events=[], policies=new Map();
     const choose=(i,iface)=>{
         tab=i;if(i===0&&iface)selected=iface;
+        if(i===9)mesh.open(iface);
         if(i===7){roomFilter=iface||'';refreshClients=null}
         draw();
         if(host.getBoundingClientRect().top<0)host.scrollIntoView({block:'start'});
     };
     const map=networkMap({root,esc,choose,history,mbps,live:!!url,storageKey:'orbit.map.'+(url?'live':snapshotLabel?'snapshot':'demo')});
+    const mesh=decoManager({root,choose,esc,label:map.label,live:!!url,send});
     const overview=overviewUI({get,esc,mbps,age,history,choose,storageKey:'orbit.rooms.'+(url?'live':snapshotLabel?'snapshot':'demo')});
     const icon=[
         'M1 12h5l4-9 4 18 4-9h5',null,null,null,null,
         'M3 12h18v8H3zM6 12 3 4m15 8 3-8M6 16h1m3 0h1',
         null,'M2 4h14v12H2zM9 16v4m-4 0h8M18 9h4v11h-4z',
-        'M9 3h6v6H9zM2 16h6v5H2zM16 16h6v5h-6zM12 9v4M5 16v-3h14v3'
+        'M9 3h6v6H9zM2 16h6v5H2zM16 16h6v5h-6zM12 9v4M5 16v-3h14v3',
+        'M5 6a7 3 0 1 1 14 0a7 3 0 1 1-14 0v12a7 3 0 1 0 14 0V6M11 17h2'
     ];
     function addTab(container,i,primary){
         const b=document.createElement('button');
@@ -97,7 +100,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
         b.onclick=()=>choose(i);
         get(container).append(b);
     }
-    [8,7,0,5].forEach(i=>addTab('.top nav',i,true));
+    [8,9,7,0,5].forEach(i=>addTab('.top nav',i,true));
     [5,6,1,2,3,4].forEach(i=>addTab('#routerNav',i,false));
     get('input').oninput=draw;
     const tile = (name,v,sub='') => '<div class=tile><small>'+esc(name)+'</small><strong>'+esc(v)+'</strong>'+esc(sub)+'</div>';
@@ -124,6 +127,10 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
             return;
         }
         refreshClients=null;
+        if(tab===9){
+            lastDeco=current.deco?.captured;
+            return mesh.draw(body,current.deco);
+        }
         if(tab===8)return map.draw(body,current);
         if(tab===4){body.textContent='';return}
         const missing = what => '<p class=warn>'+what+' unavailable. Check LuCI access and installed packages.</p>';
@@ -195,6 +202,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
         prev={now,devices:data.devices,names:new Map(list.map(i=>[i.interface,i.l3_device||i.device]))};
         get('#board').textContent=[data.board?.model,data.board?.release?.description].filter(Boolean).join(' · ')||'Board information unavailable';
         get('#stamp').textContent=url?'Last check '+new Date().toLocaleTimeString():snapshotLabel||'Sample data · Offline';
+        if(tab===9 && get('.deco') && current.deco?.captured && current.deco.captured===lastDeco && Date.now()/1000-current.deco.captured<=180)return;
         if(tab===8 && get('#roomName') && (root.activeElement===get('#roomName') || get('#roomName').value!==get('#roomName').defaultValue))return;
         if((tab===8||tab===0) && get('.inspecting'))return;
         if(tab===6 && get('#alias') && root.activeElement===get('#alias'))return;
