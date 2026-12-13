@@ -5,7 +5,7 @@ function rate(now, before, seconds) {
     return (now - before) * 8 / seconds / 1e6;
 }
 
-function orbitPanel(host, url, snapshotLabel='', send=null) {
+function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:false}) {
     const root = host.attachShadow({mode:'open'});
     const esc = v => String(v ?? '—').replaceAll('&','&amp;').replaceAll('<','&lt;')
         .replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -81,7 +81,8 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
         draw();
         if(host.getBoundingClientRect().top<0)host.scrollIntoView({block:'start'});
     };
-    const map=networkMap({root,esc,choose,history,mbps,live:!!url,storageKey:'orbit.map.'+(url?'live':snapshotLabel?'snapshot':'demo')});
+    const vitals=performancePanel(root,probe,!!url);
+    const map=networkMap({root,vitals,esc,choose,history,mbps,live:!!url,storageKey:'orbit.map.'+(url?'live':snapshotLabel?'snapshot':'demo')});
     const mesh=decoManager({root,choose,esc,label:map.label,live:!!url,send});
     const overview=overviewUI({get,esc,mbps,age,history,choose,storageKey:'orbit.rooms.'+(url?'live':snapshotLabel?'snapshot':'demo')});
     const icon=[
@@ -146,15 +147,16 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
             const dx=600/Math.max(1,data.length-1);
             const line=(idx,color)=>data.map((r,i)=>i&&r[idx]!=null&&data[i-1][idx]!=null?
                 '<line stroke="'+color+'" stroke-width="2" vector-effect="non-scaling-stroke" x1="'+(dx*(i-1))+'" x2="'+(dx*i)+'" y1="'+(122-118*data[i-1][idx]/peak)+'" y2="'+(122-118*r[idx]/peak)+'"/>':'').join('');
-            body.innerHTML='<h2>Interface traffic</h2><div class=links>'+list.map((x,i)=>'<button type=button data-id="'+i+'" aria-pressed="'+(x===item)+'">'+esc(x.interface)+' · '+(x.up?'Up':'Down')+'</button>').join('')+'</div>'+
+            body.innerHTML='<h2>Network performance</h2><div id=performance></div><h2>Interface traffic</h2><div class=links>'+list.map((x,i)=>'<button type=button data-id="'+i+'" aria-pressed="'+(x===item)+'">'+esc(x.interface)+' · '+(x.up?'Up':'Down')+'</button>').join('')+'</div>'+
                 '<div class=tiles>'+tile('Receive ↓',mbps(last[0]),'Mbps')+tile('Transmit ↑',mbps(last[1]),'Mbps')+
                 tile('Interface uptime',age(item.uptime),item.l3_device||item.device)+'</div>'+
                 '<p class=row><span><span class=good>Receive</span> / <span class=up>Transmit</span></span><small>Scale '+peak.toFixed(1)+' Mbps</small></p>'+
                 '<div class=focusChart><output></output><svg tabindex=0 viewBox="0 0 600 126" preserveAspectRatio="none" role="img" aria-label="Recent interface traffic">'+line(0,'#55e7cf')+line(1,'#acacff')+'</svg></div>'+
                 '<p>Last '+data.length+' samples · '+(last[0]==null?'Waiting for counters. ':'')+'Link state alone cannot confirm internet access.</p>'+
                 table(['Protocol','IPv4','Gateway','DNS'],[[item.proto,item['ipv4-address']?.map(a=>a.address).join(', '),item.route?.find(r=>r.target==='0.0.0.0'&&+r.mask===0)?.nexthop,item['dns-server']?.join(', ')]]);
-            inspectChart(body.querySelector('svg'),data,mbps,data.map(r=>r.time));
-            body.querySelectorAll('button').forEach(b=>b.onclick=()=>{selected=list[b.dataset.id].interface;draw()});
+            vitals.draw(get('#performance'),true);
+            inspectChart(body.querySelector('.focusChart svg'),data,mbps,data.map(r=>r.time));
+            body.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{selected=list[b.dataset.id].interface;draw()});
         } else if(tab===1){
             if(!Array.isArray(leases?.dhcp_leases)){body.innerHTML=missing('DHCP leases');return}
             const q=get('input').value.trim().toLowerCase();
@@ -199,6 +201,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null) {
             if(rows.length>61)rows.shift();
             history.set(name,rows);
         }
+        vitals.record(wanSample(data.net,history,now,data.latency));
         prev={now,devices:data.devices,names:new Map(list.map(i=>[i.interface,i.l3_device||i.device]))};
         get('#board').textContent=[data.board?.model,data.board?.release?.description].filter(Boolean).join(' · ')||'Board information unavailable';
         get('#stamp').textContent=url?'Last check '+new Date().toLocaleTimeString():snapshotLabel||'Sample data · Offline';

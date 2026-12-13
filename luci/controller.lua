@@ -17,6 +17,18 @@ function control()
     local raw = http.formvalue("payload") or ""
     local req = #raw < 2048 and json.parse(raw)
     if type(req) ~= "table" then http.status(400, "Bad request"); return end
+    if req.action == "latency" then
+        -- The client cannot supply a destination, command or flags.
+        local pipe = io.popen("/bin/ping -n -c 1 -W 1 1.1.1.1 2>/dev/null", "r")
+        local output = pipe and pipe:read("*a") or ""
+        if pipe then pipe:close() end
+        local ms = tonumber(output:match("time=([%d.]+)%s*ms"))
+        local timeout = output:match("100%% packet loss") ~= nil
+        http.header("Cache-Control", "no-store")
+        http.prepare_content("application/json")
+        http.write_json({state={ms=ms,timeout=timeout}})
+        return
+    end
     req.peer = http.getenv("REMOTE_ADDR") or ""
     local sock = nixio.socket("unix","stream")
     local result

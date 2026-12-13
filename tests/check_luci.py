@@ -35,3 +35,20 @@ for action,folder in [('deco-reboot','orbit-deco'),('inspect','orbit-control')]:
         assert verify(action,user,token,method,True)==(None,403,None)
     assert verify(action,'root','test-token','POST',False)[2].error
 print('Lua 5.1 controller passed with mocked LuCI, socket routing, session, token and method checks')
+
+lua.execute("""
+ping_count=0
+io.popen=function(command, mode)
+    assert(command=='/bin/ping -n -c 1 -W 1 1.1.1.1 2>/dev/null' and mode=='r')
+    ping_count=ping_count+1
+    return {read=function() return fixture end,close=function() end}
+end
+""")
+for user,token,method in [('reader','test-token','POST'),('root','no','POST'),('root','test-token','GET')]:
+    assert verify('latency',user,token,method,True)==(None,403,None)
+assert lua.globals().ping_count==0
+for output,ms,timeout in [('ttl=55 time=12.43 ms',12.43,False),('100% packet loss',None,True),('',None,False)]:
+    lua.globals().fixture=output
+    path,code,response=verify('latency','root','test-token','POST',False)
+    assert path is None and response.state.ms==ms and response.state.timeout==timeout
+print('Fixed-target latency, unavailable probe, timeout and authorization passed')

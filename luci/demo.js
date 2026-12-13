@@ -47,7 +47,8 @@ function showOpenWrt(){
             next[name]={stats:{rx_bytes:(stats?.rx_bytes||0)+delta(0),tx_bytes:(stats?.tx_bytes||0)+delta(1)}};
         });
         devices=next;
-        update({deco:sampleDevices(),board:{model:'GL-MT6000',release:{description:'OpenWrt 21.02 · example readings'}},info,net,devices,leases,sqm},t*5000);
+        const latency={source:'demo',ms:16+Math.cos(t*.42)*2.5+Math.sin(t*2.6)*1.8+(t===18?19:t===42?14:0)};
+        update({latency,deco:sampleDevices(),board:{model:'GL-MT6000',release:{description:'OpenWrt 21.02 · example readings'}},info,net,devices,leases,sqm},t*5000);
     }
 }
 

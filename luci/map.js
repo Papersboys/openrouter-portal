@@ -41,7 +41,7 @@ function inspectChart(svg,rows,mbps,times){
     svg.onblur=svg.onpointerleave=()=>box.classList.remove('inspecting');
 }
 
-function networkMap({root,esc,choose,history,mbps,storageKey,live}){
+function networkMap({root,vitals,esc,choose,history,mbps,storageKey,live}){
     const aliases=new Map(),disabled=new Set();
     let selected=null,signal=false,editing=false,simulating=false,notice='';
     try{for(const [id,name] of JSON.parse(localStorage.getItem(storageKey)||'[]'))if(typeof name==='string')aliases.set(id,name)}catch{}
@@ -142,7 +142,7 @@ function networkMap({root,esc,choose,history,mbps,storageKey,live}){
         const pencil='<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/></svg>';
         body.innerHTML=`<div class="mainTitle row"><div><h2>Network map</h2><p>${esc(model)} &nbsp; / &nbsp; ${focus?nodes.length+' Decos &nbsp; / &nbsp; '+online+' online devices':'Deco feed unavailable'}</p></div>
             <div class=row><button id=toggleSim aria-expanded="${simulating}"><svg aria-hidden="true" stroke="currentColor" stroke-width="1.8" fill="none" viewBox="0 0 24 24"><path d="M3 7h17l-4-4m5 14H4l4 4M20 7l-4 4M4 17l4-4"/></svg>${simulating?'Exit simulation':'Simulate failover'}</button>
-            <button class=primary id=allClients>All devices →</button></div></div><div class=sim ${simulating?'':'hidden'}></div>`+(focus?`<div class=mapGrid><div class=sky>
+            <button class=primary id=allClients>All devices →</button></div></div><div id=performance></div><div class=sim ${simulating?'':'hidden'}></div>`+(focus?`<div class=mapGrid><div class=sky>
             <div class=row><b>Mesh topology</b><div class=switch><button id=normal aria-pressed="${!signal}">Nodes</button><button id=weight aria-pressed="${signal}">Client load</button></div></div>
             ${grid?'<div class="tiles mesh">'+nodes.map(n=>'<button data-pick="'+n.i+'"><span class=pod></span>'+esc(label(n.id))+'<small>'+n.clients.length+' devices</small></button>').join('')+'</div>':
             '<div class=stars><svg class=orbits viewBox="0 0 1000 500" preserveAspectRatio="none" fill="none" aria-hidden="true">'+lines()+'</svg><button class=hub style="left:50%;top:49%" id=gateway>'+art(0)+'<b>'+esc(model)+'</b><small>Gateway ↗</small></button>'+nodes.map(nodeButton).join('')+'</div>'}
@@ -158,6 +158,7 @@ function networkMap({root,esc,choose,history,mbps,storageKey,live}){
             <p class="${stale?'warn':''}" style="font-size:12px">Deco · ${esc(stamp)}</p>`:
             '<div class=loadBox><h3>Waiting for Deco data</h3><p>Start the Deco collector to display room assignments and client load.</p><button id=inventory>Browse DHCP candidates</button></div>')+
             '<div class="row chartTitle"><h3>Interface traffic</h3><small>Hover or tap to inspect · Mbps</small></div><div class=plots></div>';
+        vitals.draw($('#performance'));
         $('#toggleSim').onclick=()=>{simulating=!simulating;disabled.clear();draw(body,data)};
         $('#allClients').onclick=()=>choose(7);
         if(focus){

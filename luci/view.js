@@ -26,20 +26,35 @@ return view.extend({
             if(!result.state)throw Error(result.error||'Unable to verify the change.');
             return result.state;
         }
-        const update = orbitPanel(host, path => L.url('admin', ...path.split('/')), '', control);
+        const probe={internet:false};
+        const update = orbitPanel(host, path => L.url('admin', ...path.split('/')), '', control,probe);
         const calls = reads.map(([key,object,method,params=[]]) => {
             const read = rpc.declare({object,method,params,reject:true});
             return () => L.resolveDefault(key==='deco'?read('/tmp/orbit-clients.json'):key==='sqm'?read('sqm'):read(), null);
         });
-        const refresh = () => Promise.all(calls.map(run=>run())).then(results=>{
-            const data={};
+        const refresh = async () => {
+            const internet=probe.internet;
+            const started=performance.now();
+            let local=null;
+            const samples=calls.map((run,i)=>run().then(value=>{
+                if(i===0&&value)local=performance.now()-started;
+                return value;
+            }));
+            const ping=internet&&!document.hidden?
+                control({action:'latency'}).catch(()=>({})):null;
+            const results=await Promise.all(samples);
+            const measured=performance.now();
+            const result=await ping;
+            const data={latency:probe.internet?
+                {source:'router',ms:result?.ms,timeout:result?.timeout}:
+                {source:'local',ms:local}};
             reads.forEach(([key],i)=>data[key]=results[i]);
             try{
                 const parsed=JSON.parse(data.deco?.data);
                 data.deco=Array.isArray(parsed.clients)&&Array.isArray(parsed.nodes)&&Number.isFinite(parsed.captured)?parsed:null;
             }catch{data.deco=null}
-            update(data,performance.now());
-        });
+            update(data,measured);
+        };
         poll.add(refresh,5);
         return host;
     },

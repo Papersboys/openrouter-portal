@@ -2,14 +2,14 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.8.0-1_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.9.0-1_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 const acl=JSON.parse(extract(files,'usr/share/rpcd/acl.d/luci-app-orbit.json'))['luci-app-orbit'];
 assert.deepEqual(Object.keys(acl),['description','read']);
 assert.deepEqual(acl.read.uci,['sqm']);
 const script=extract(files,'www/luci-static/resources/view/status/orbit.js').toString();
-const panel=read('luci/map.js')+read('luci/deco.js')+read('luci/controls.js')+read('luci/devices.js')+read('luci/overview.js')+read('luci/panel.js');
+const panel=read('luci/performance.js')+read('luci/map.js')+read('luci/deco.js')+read('luci/controls.js')+read('luci/devices.js')+read('luci/overview.js')+read('luci/panel.js');
 assert(script.includes(panel));
 assert(!script.includes('showOpenWrt'));
 const demo=read('preview/index.html').split('<script>')[1].split('</script>')[0];
@@ -150,3 +150,57 @@ assert.equal(report.radios[0].channel,44);
 assert.doesNotMatch(JSON.stringify(report),/secret|192\.0\.2|02:00:00/);
 assert.equal(clientCount(1),'1 client');
 console.log('Diagnostic export field filtering passed');
+
+const {wanSample,performanceStats,metricPlot}=new Function(panel+
+    ';return {wanSample,performanceStats,metricPlot}')();
+const links={interface:[
+    {interface:'wan',up:true,l3_device:'eth1'},
+    {interface:'secondwan',up:true,l3_device:'eth2'},
+    {interface:'wwan',up:true,l3_device:'eth1'},
+    {interface:'tethering',up:false,l3_device:'eth3'}
+]};
+const counters=new Map([['wan',[Object.assign([2,1],{time:100})]],
+    ['secondwan',[Object.assign([0.5,0.2],{time:100})]]]);
+assert.deepEqual(wanSample(links,counters,100,{ms:0,source:'router'}),
+    {time:100,down:2.5,up:1.2,ms:0,source:'router',timeout:false});
+assert.equal(wanSample(links,counters,200).down,null);
+assert.equal(wanSample({},counters,100).up,null);
+const samples=[10,15,null,20,23].map((ms,i)=>({ms,time:1000*i,timeout:ms===null}));
+assert.deepEqual(performanceStats(samples),{average:17,jitter:4,replies:4,missed:1});
+assert.equal(performanceStats([{time:0,ms:2},{time:40000,ms:4}]).jitter,null);
+assert.equal(performanceStats([{ms:null}]).average,null);
+assert.equal(metricPlot(samples,'ms').split('stroke-linejoin').length-1,2);
+assert.doesNotMatch(metricPlot([{ms:0,time:0}],'ms'),/NaN|Infinity/);
+assert.equal(received.latency.source,'local');
+assert(Number.isFinite(received.latency.ms));
+
+let toggles,runPoll,measured,requests=0;
+const visibility={createElement:()=>({}),hidden:false};
+const liveView=new Function('view','rpc','poll','document','L','fetch',
+    script.replace(panel,'function orbitPanel(host,url,label,send,probe){view.link(probe);return view.accept}'))(
+    {extend:x=>x,link:p=>toggles=p,accept:v=>measured=v},
+    {declare:()=>()=>Promise.resolve({ok:true})},
+    {add:fn=>runPoll=fn},visibility,
+    {resolveDefault:p=>p,url:()=>'/test',env:{token:'fixture'}},
+    async (url,options)=>{
+        requests++;
+        assert.equal(options.method,'POST');
+        assert.deepEqual(JSON.parse(options.body.get('payload')),{action:'latency'});
+        return {ok:true,json:async()=>({state:{ms:12.4}})};
+    });
+liveView.render();
+await runPoll();
+assert.equal(requests,0);
+toggles.internet=true;
+await runPoll();
+assert.equal(measured.latency.ms,12.4);
+assert.equal(measured.latency.source,'router');
+visibility.hidden=true;
+await runPoll();
+assert.equal(measured.latency.ms,undefined);
+visibility.hidden=false;
+toggles.internet=false;
+await runPoll();
+assert.equal(requests,1);
+assert.equal(measured.latency.source,'local');
+console.log('WAN totals, data gaps, latency, jitter and opt-in ping lifecycle passed');

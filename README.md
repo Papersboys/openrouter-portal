@@ -2,7 +2,7 @@
 
 Orbit is a network dashboard for the GL.iNet Flint 2 (GL-MT6000) and TP-Link Deco mesh systems. Select a room to see which devices use its Deco, how much traffic they’re moving, and which internet links are up.
 
-**Version 0.8 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
+**Version 0.9 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
 
 ## Try it offline
 
@@ -24,6 +24,14 @@ open preview/index.html  # macOS
 Use the pencil beside a room name to edit its label. Orbit saves labels in the current browser when local storage is available. The Deco controller keeps its original names.
 
 [preview/lab.html](preview/lab.html) is a separate experiment for replaying sample incidents and tracing client paths.
+
+## Speed and latency
+
+On **Network map** or **Traffic**, hover, tap or focus a chart and use the arrow keys to compare download, upload and latency at the same time. Home and End jump to the first and last samples. Escape returns to the latest readings. The live panel resumes after eight seconds of inactivity.
+
+- **Download and upload** show observed throughput in Mbps across active WAN interfaces. Orbit counts each shared network device once. These readings reflect current usage and do not measure maximum line capacity.
+- **Latency** defaults to the elapsed time for the browser’s LuCI board request, including API processing. Choose **Ping 1.1.1.1** to measure internet latency from the router. A root LuCI session sends one fixed ICMP echo per visible five-second poll until you select **Stop ping**, reload, or leave Orbit. No Python service is required. Switching sources clears the previous latency trace.
+- **Traffic** shows average latency, jitter (mean absolute change between consecutive valid samples), replies and timeouts. A dash means no reading. Missing measurements and counter resets leave gaps. The offline demo uses synthetic samples and never sends pings.
 
 ## What the dashboard measures
 
@@ -47,7 +55,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.8.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.9.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -76,7 +84,7 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.8.0-1_all.ipk
+opkg install /tmp/luci-app-orbit_0.9.0-1_all.ipk
 ```
 
 Sign in to LuCI and open **Status → Orbit**. The panel polls every five seconds while open and keeps up to 61 samples per interface and 30 link transitions in browser memory. If the menu is missing, check LuCI menu registration and rpcd permissions.
