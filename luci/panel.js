@@ -199,7 +199,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     .vpnPage #vpnReview .row{margin:7px 0}.vpnPage #vpnReview h3{margin-top:0}
     .policyPicker{display:grid;gap:6px;margin:14px 0;max-width:100%;min-width:0}
     .policyPicker select,.policyPicker input{min-width:0;width:100%;color:inherit;background:#172639;border:1px solid #394e68;border-radius:9px;font:inherit;padding:11px}
-    #reviewPolicy,#createPolicy{color:#052a25;background:#62ddc6}
+    #reviewPolicy,#activatePolicy{color:#052a25;background:#62ddc6}
     .vpnPage[aria-busy=true]{opacity:.75}
     .vpnCatalog{border-bottom:1px solid #2a3b51;padding-bottom:18px;margin-bottom:18px}
     .vpnTools{margin:12px 0}.vpnTools input{margin:0;width:min(100%,310px)}

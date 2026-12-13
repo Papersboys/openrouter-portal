@@ -10,6 +10,10 @@ class VpnError(Exception):
     pass
 
 
+class PendingInterface(VpnError):
+    """The router has enabled a WireGuard rule but has not named its interface."""
+
+
 def handshake(interface, public_key):
     def show(*args):
         return subprocess.run(['wg','show',*args],check=True,timeout=3,
@@ -90,26 +94,51 @@ class Vpn:
             page.append(row)
         return dict(items=page,total=len(rows),revision=revision)
 
-    def read(self,tunnel=None):
+    def read(self,tunnel=None,previous_revision=None):
+        # The control socket is serialized. Bound the wait and never replay a write.
+        for delay in (0,0.2,0.4,0.6,0.8,1.0):
+            if delay:
+                time.sleep(delay)
+            try:
+                state=self._read(tunnel)
+            except PendingInterface as exc:
+                pending=exc
+                continue
+            if state['revision']!=previous_revision:
+                return state
+            pending=VpnError('Change unconfirmed. Check the GL.iNet VPN Dashboard.')
+        raise pending
+
+    def _read(self,tunnel):
         raw=self.call('vpn-client','get_tunnel',{})
         rules=raw['tunnels']
         defaults=raw['default_tunnels']
         unsupported='Unsupported policy. Review the GL.iNet VPN Dashboard.'
-        if (not 1<=len(rules)<=5 or len(defaults)!=1 or raw.get('global_enabled') is not False
+        if (not isinstance(rules,list) or len(rules)>5 or len(defaults)!=1 or raw.get('global_enabled') is not False
                 or defaults[0]['via'].get('via')!='novpn'):
             raise VpnError(unsupported)
-        group=rules[0]['via'].get('group_id')
+        if not rules:
+            # Bootstrap only a truly empty policy list with an unambiguous WG group.
+            configs=self.call('vpn-client','get_all_config_list',{})['configs']
+            groups=[g['group_id'] for g in configs.get('wireguard') or [] if g.get('peers')]
+            if tunnel is not None or len(groups)!=1 or type(groups[0])!=int:
+                raise VpnError('Check saved WireGuard profiles.')
+            group=groups[0]
+        else:
+            group=rules[0]['via'].get('group_id')
         policies=[]
         ids=set()
+        waiting=False
         for rule in rules:
             via=rule['via']
             iface=via.get('via')
-            # Flint releases the interface name while a tunnel is stopped.
-            inactive=rule.get('enabled') is False and iface==''
+            # Flint releases the name on stop and may assign it after enable.
+            unassigned=iface=='' or (rule.get('enabled') is True and iface is None)
+            waiting=waiting or (rule.get('enabled') is True and unassigned)
             key=rule['tunnel_id']
             if (type(key)!=int or key in ids or type(rule['enabled'])!=bool
                     or via.get('type')!='wireguard' or via.get('group_id')!=group
-                    or not (inactive or re.fullmatch(r'wgclient[1-5]',iface or ''))
+                    or not (unassigned or isinstance(iface,str) and re.fullmatch(r'wgclient[1-5]',iface))
                     or rule['from']['type'] not in ('default','mac') or rule['to']['type']!='default'):
                 raise VpnError(unsupported)
             ids.add(key)
@@ -121,6 +150,21 @@ class Vpn:
             policies.append(dict(tunnel=key,name=str(rule.get('name') or '')[:64],
                                  enabled=rule['enabled'],members=members,selected=via['peer_id'],
                                  kill=rule['killswitch']))
+        if waiting:
+            raise PendingInterface('Waiting for a WireGuard interface. Refresh status before making another change.')
+        peers=self.call('wg-client','get_config_list',{'group_id':group})['peers']
+        index={p['peer_id']:p for p in peers}
+        if not peers or any(p['selected'] not in index for p in policies) or len(index)!=len(peers) or len(index)>12:
+            raise VpnError('Check saved WireGuard profiles.')
+        digest=hashlib.sha256(json.dumps([raw,peers],sort_keys=True).encode()).hexdigest()
+        if self.plan and digest!=self.plan['revision']:
+            self.stop('Configuration changed. Review again.')
+        profiles=[dict(id=k,name=str(v.get('name') or '')[:48],
+                       monitor=0<int(v.get('persistent_keepalive') or 0)<=60) for k,v in index.items()]
+        if not rules:
+            return dict(empty=True,policies=[],tunnel=None,group=group,profiles=profiles,
+                        revision=digest,direct=defaults[0]['enabled'],writable=self.writable,
+                        delay=60,backup=None)
         if tunnel is None:
             tunnel=next((p['tunnel'] for p in policies if p['enabled']),policies[0]['tunnel'])
         if type(tunnel)!=int or tunnel not in ids:
@@ -128,21 +172,12 @@ class Vpn:
         rule=next(r for r in rules if r['tunnel_id']==tunnel)
         members=next(p['members'] for p in policies if p['tunnel']==tunnel)
         via=rule['via']
-        peers=self.call('wg-client','get_config_list',{'group_id':group})['peers']
-        index={p['peer_id']:p for p in peers}
         peer=via['peer_id']
-        if any(p['selected'] not in index for p in policies) or len(index)!=len(peers) or len(index)>12:
-            raise VpnError('Check saved WireGuard profiles.')
-        digest=hashlib.sha256(json.dumps([raw,peers],sort_keys=True).encode()).hexdigest()
-        if self.plan and digest!=self.plan['revision']:
-            self.stop('Configuration changed. Review again.')
         enabled=rule['enabled']
         stamp=self.probe(via['via'],index[peer]['public_key']) if enabled else None
         age=int(time.time())-stamp if stamp else None
         health=('Disabled' if not enabled else 'Unknown' if stamp is None or age is not None and age<0
                 else 'No handshake' if not stamp else 'Recent handshake' if age<=180 else 'Stale handshake')
-        profiles=[dict(id=k,name=str(v.get('name') or '')[:48],
-                       monitor=0<int(v.get('persistent_keepalive') or 0)<=60) for k,v in index.items()]
         plan=self.plan or {}
         other=bool(plan and plan['tunnel']!=tunnel)
         return dict(policies=policies,members=members,revision=digest,tunnel=rule['tunnel_id'],group=group,profiles=profiles,
@@ -163,7 +198,7 @@ class Vpn:
         name=req.get('name')
         profile=req.get('profile')
         policies=state['policies']
-        if (not state['direct'] or self.plan or len(policies)>=5 or req.get('enabled') is not False
+        if (not state['direct'] or self.plan or len(policies)>=5 or type(req.get('enabled'))!=bool
                 or type(profile)!=int or profile not in {p['id'] for p in state['profiles']}):
             raise VpnError('Cannot create this policy. Check the profile, route and policy limit.')
         if (not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9_一-鿿][A-Za-z0-9_ .一-鿿-]{0,47}',name)
@@ -172,6 +207,9 @@ class Vpn:
         if any(p['name'].casefold()==name.casefold() or
                (p['selected']==profile and p['members']==[mac]) for p in policies):
             raise VpnError('A policy with this name or device and profile already exists.')
+        if req['enabled']:
+            # A new rule has no ID yet. Check every existing enabled policy.
+            self.check_overlap(dict(state,tunnel=None),[mac])
         self.verify_client(mac,req.get('ip'))
         # Create once, disabled and scoped from the outset. Never retry an
         # ambiguous add or edit another rule on an unconfirmed response.
@@ -188,10 +226,20 @@ class Vpn:
                     and after['profiles']==state['profiles'] and added[0]['name']==name
                     and added[0]['members']==[mac] and added[0]['selected']==profile
                     and added[0]['enabled'] is False and added[0]['kill'] is True):
-                return self.read(added[0]['tunnel'])
+                created=self.read(added[0]['tunnel'])
+                if created['revision']!=after['revision'] or created['group']!=state['group']:
+                    raise VpnError('VPN changes unavailable or outdated. Refresh first.')
+            else:
+                raise VpnError('Unexpected policy readback.')
         except Exception as exc:
             raise VpnError('Creation unconfirmed. Refresh the policy list before retrying.') from exc
-        raise VpnError('Creation unconfirmed. Refresh the policy list before retrying.')
+        if not req['enabled']:
+            return created
+        # Recheck identity and overlap before enabling only the verified new rule.
+        try:
+            return self.device(created,dict(req,include=True))
+        except Exception as exc:
+            raise VpnError('Policy saved. Activation unconfirmed. Refresh VPN status before retrying.') from exc
 
     @staticmethod
     def check_overlap(state,members):
@@ -218,7 +266,7 @@ class Vpn:
         if len(patch)==1:
             return state
         self.call('vpn-client','set_tunnel',patch)
-        after=self.read(state['tunnel'])
+        after=self.read(state['tunnel'],previous_revision=state['revision'])
         if (after['selected']!=profile or after['enabled']!=enabled or any(
                 after[k]!=state[k] for k in ('tunnel','group','profiles','kill','direct','members'))):
             raise VpnError('Change unconfirmed. Check the GL.iNet VPN Dashboard.')
@@ -262,7 +310,7 @@ class Vpn:
             patch['via']=dict(type='wireguard',group_id=state['group'],peer_id=profile)
         if len(patch)>1:
             self.call('vpn-client','set_tunnel',patch)
-            check=self.read(state['tunnel'])
+            check=self.read(state['tunnel'],previous_revision=state['revision'])
             if (check['members']!=target or check['selected']!=profile or any(check[k]!=state[k] for k in
                     ('tunnel','group','profiles','enabled','kill','direct'))):
                 raise VpnError('Change unconfirmed. Check the GL.iNet VPN Dashboard.')
@@ -288,6 +336,8 @@ class Vpn:
             raise VpnError('VPN changes unavailable or outdated. Refresh first.')
         if req['action']=='vpn-create':
             return self.create(state,req)
+        if state.get('empty'):
+            raise VpnError('VPN changes unavailable or outdated. Refresh first.')
         if req['action']=='vpn-device':
             return self.device(state,req)
         primary,backup,enabled,delay=(req.get(k) for k in ('primary','backup','enabled','delay'))

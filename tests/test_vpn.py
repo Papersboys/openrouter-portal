@@ -1,6 +1,7 @@
 import json
 import time
 import unittest
+from unittest.mock import patch
 from collector.vpn import Vpn, VpnError
 
 
@@ -134,7 +135,8 @@ class Failover(unittest.TestCase):
         self.assertEqual(len(self.updates), 1)
         self.assertFalse(self.rule['enabled'])
 
-    def test_unassigned_interface_only_valid_for_stopped_wireguard(self):
+    @patch('collector.vpn.time.sleep')
+    def test_unassigned_interface_only_valid_for_stopped_wireguard(self,sleep):
         self.rule['via']['via']=''
         state=self.service.read()
         self.assertEqual(len(state['profiles']), 2)
@@ -164,6 +166,8 @@ class PolicyCreation(unittest.TestCase):
     def call(self,service,method,args):
         if method=='get_tunnel':
             return dict(self.source.call(service,method,args),tunnels=self.rules)
+        if method=='get_all_config_list':
+            return {'configs':{'wireguard':[dict(group_id=1,peers=[dict(peer_id=1)])]}}
         if method=='add_tunnel':
             self.writes.append(args)
             if not self.ignore:
@@ -182,6 +186,61 @@ class PolicyCreation(unittest.TestCase):
         return dict(action='vpn-create',confirm=True,enabled=False,tunnel=10,profile=1,name='Phone-West',
                     mac='02:00:00:00:00:01',ip='192.0.2.1',previousDelay=60,previousBackup=None,
                     revision=self.service.read()['revision'])
+
+    @patch('collector.vpn.time.sleep')
+    def test_delayed_interface_after_enable_retries_reads_only(self,sleep):
+        # One phone, two saved profiles. The enabled flag can precede interface assignment.
+        self.service.handle(self.request())
+        request=dict(self.request(),action='vpn-device',include=True,tunnel=20)
+        self.writes.clear()
+        pending=['old','',None,'wgclient2']
+
+        def call(service,method,args):
+            result=self.call(service,method,args)
+            if method=='get_tunnel' and self.writes and pending:
+                value=pending.pop(0)
+                rule=self.rules[1]
+                current=dict(rule,enabled=value!='old',via=dict(rule['via'],via='' if value=='old' else value))
+                result=dict(result,tunnels=[self.first,current])
+            return result
+
+        self.service.call=call
+        state=self.service.handle(request)
+        self.assertEqual(self.writes,[{'tunnel_id':20,'enabled':True}])
+        self.assertEqual(sleep.call_count,3)
+        self.assertTrue(state['enabled'])
+        self.assertEqual(state['members'],[request['mac']])
+        self.assertEqual(state['selected'],1)
+        self.assertEqual(state['health'],'No handshake')
+        self.assertFalse(self.first['enabled'])
+
+    @patch('collector.vpn.time.sleep')
+    def test_unassigned_interface_times_out_without_replaying_write(self,sleep):
+        req=dict(self.request(),action='vpn-device',include=True,profile=2)
+
+        def call(service,method,args):
+            result=self.call(service,method,args)
+            if method=='set_tunnel':
+                self.first['via']['via']=''
+            return result
+
+        self.service.call=call
+        with self.assertRaisesRegex(VpnError,'interface'):
+            self.service.handle(req)
+        self.assertEqual(self.writes,[{'tunnel_id':10,'enabled':True}])
+        self.assertTrue(0<sleep.call_count<=6)
+        self.first['via']['via']='wgclient1'
+        self.assertTrue(self.service.handle({'action':'vpn-status'})['enabled'])
+        self.assertEqual(len(self.writes),1)
+
+    @patch('collector.vpn.time.sleep')
+    def test_wrong_interface_is_not_a_startup_state(self,sleep):
+        self.first['enabled']=True
+        self.first['via']['via']='wan'
+        with self.assertRaisesRegex(VpnError,'Unsupported policy'):
+            self.service.handle({'action':'vpn-status'})
+        sleep.assert_not_called()
+        self.assertFalse(self.writes)
 
     def test_create_preserves_old_and_enable_only_new(self):
         old=json.dumps(self.first,sort_keys=True)
@@ -203,8 +262,64 @@ class PolicyCreation(unittest.TestCase):
             self.service.handle(dict(self.request(),action='vpn-device',profile=2,include=True))
         self.assertEqual(len(self.writes),2)
 
+    def test_create_and_enable_only_the_verified_new_policy(self):
+        old=json.dumps(self.first,sort_keys=True)
+        req=dict(self.request(),enabled=True)
+        state=self.service.handle(req)
+        self.assertEqual((state['tunnel'],state['enabled'],state['kill']),(20,True,True))
+        self.assertEqual(state['members'],[req['mac']])
+        self.assertEqual(json.dumps(self.first,sort_keys=True),old)
+        self.assertEqual(len(self.writes),2)
+        self.assertIs(self.writes[0]['enabled'],False)
+        self.assertEqual(self.writes[1],{'tunnel_id':20,'enabled':True})
+        with self.assertRaises(VpnError):
+            self.service.handle(req)
+        self.assertEqual(len(self.writes),2)
+
+    def test_create_and_enable_first_policy(self):
+        self.rules=[]
+        state=self.service.read()
+        self.assertTrue(state['empty'])
+        self.assertEqual(state['policies'],[])
+        req=dict(self.request(),enabled=True,tunnel=None)
+        with self.assertRaises(VpnError):
+            self.service.handle(dict(req,action='vpn-device',include=True))
+        self.assertEqual(self.writes,[])
+        self.assertTrue(self.service.handle(req)['enabled'])
+        self.assertEqual(self.writes[1],{'tunnel_id':20,'enabled':True})
+
+    def test_overlap_blocks_creation_before_writing(self):
+        self.first['enabled']=True
+        self.first['via']['via']='wgclient1'
+        with self.assertRaisesRegex(VpnError,'Another active policy'):
+            self.service.handle(dict(self.request(),enabled=True))
+        self.assertEqual(self.writes,[])
+
+    def test_new_rule_drift_never_enables_or_duplicates(self):
+        def call(service,method,args):
+            result=self.call(service,method,args)
+            if method=='add_tunnel':
+                self.rules[1]['killswitch']=False
+            return result
+        self.service.call=call
+        with self.assertRaisesRegex(VpnError,'Creation unconfirmed'):
+            self.service.handle(dict(self.request(),enabled=True))
+        self.assertEqual(len(self.writes),1)
+        self.assertFalse(self.rules[1]['enabled'])
+
+    def test_device_disappears_after_creation(self):
+        def call(service,method,args):
+            if method=='get_list' and self.writes:
+                return dict(clients=[])
+            return self.call(service,method,args)
+        self.service.call=call
+        with self.assertRaisesRegex(VpnError,'Activation unconfirmed'):
+            self.service.handle(dict(self.request(),enabled=True))
+        self.assertEqual(len(self.writes),1)
+        self.assertFalse(self.rules[1]['enabled'])
+
     def test_fail_closed_and_no_retry(self):
-        for edit in [dict(enabled=True),dict(profile=3),dict(confirm=False),dict(name='Primary'),
+        for edit in [dict(enabled=1),dict(enabled=None),dict(profile=3),dict(confirm=False),dict(name='Primary'),
                      dict(ip='192.0.2.2'),dict(name='<script>'),dict(revision='old')]:
             with self.assertRaises(VpnError):
                 self.service.handle(dict(self.request(),**edit))

@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.19.0-14_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.19.0-16_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 // opkg does not create missing parents when unpacking regular files.
@@ -518,7 +518,7 @@ console.log('Device VPN dialog checks status without changing the tunnel and res
     assert.equal(calls[1].enabled,false);
     assert.equal(calls[1].mac,clientVpn.mac);
     assert(dialog.innerHTML.includes('Policy saved and verified.'));
-    console.log('Disabled-only VPN policy review, saved selection and submission passed');
+    console.log('Save-disabled VPN policy review, saved selection and submission passed');
 }
 
 {
@@ -581,3 +581,63 @@ console.log('Device VPN dialog checks status without changing the tunnel and res
     assert.equal(orbitPosition(win).saved,null);
     console.log('Refresh preserves page and nested offsets, waits for VPN, respects user scrolling and ignores fresh visits');
 }
+
+// A slow enable must not prompt or cause a second write. Refresh reads the same rule.
+{
+    const fields=new Map(),sent=[];
+    const dialog={open:true,showModal(){},querySelector(s){
+        if(!fields.has(s))fields.set(s,{});
+        return fields.get(s);
+    }};
+    const make=new Function('document',panel+';return vpnView')({createElement:()=>dialog});
+    const sample={tunnel:23,selected:1,writable:true,direct:true,enabled:false,health:'Disabled',
+        members:[clientVpn.mac],revision:'sample',delay:60,profiles:[{id:1,name:'East'}]};
+    const message='Waiting for a WireGuard interface. Refresh status before making another change.';
+    const screen=make({live:true,esc:String,send:async req=>{
+        sent.push(req);
+        if(req.action==='vpn-device')throw Error(message);
+        return sent.length===1?sample:{...sample,enabled:true,health:'Recent handshake'};
+    }});
+    await screen.device({append(){}},clientVpn,null,()=>{});
+    await fields.get('#applyDeviceVpn').onclick();
+    assert(dialog.innerHTML.includes(message)&&!dialog.innerHTML.includes('applyDeviceVpn'));
+    assert.equal(translate('Refresh VPN status'),'刷新 VPN 状态');
+    assert(translate(message).includes('接口尚未就绪'));
+    await fields.get('#readDeviceVpn').onclick();
+    assert.deepEqual(sent.map(r=>r.action),['vpn-status','vpn-device','vpn-status']);
+    assert.deepEqual(sent[2],{action:'vpn-status',tunnel:23});
+    assert(dialog.innerHTML.includes('Recent handshake')&&screen.included(clientVpn.mac));
+    console.log('Pending WireGuard activation can be refreshed without resending a device change');
+}
+
+for(const empty of [false,true]){
+    const calls=[],fields=new Map();
+    const dialog={open:true,showModal(){},querySelector(key){
+        if(!fields.has(key))fields.set(key,{});
+        return fields.get(key);
+    }};
+    const get=key=>dialog.querySelector(key);
+    const sample={empty,writable:true,direct:true,delay:60,revision:'r1',profiles:[{id:1,name:'West'}],
+        ...(empty?{policies:{}}:{selected:1,tunnel:10,enabled:false,members:['02:00:00:00:00:01'],
+            policies:[{tunnel:10,selected:1,enabled:false,members:['02:00:00:00:00:01']}]})};
+    const screen=new Function('document',panel+';return vpnView')({createElement:()=>dialog})({
+        live:true,esc:String,send:async req=>{
+            calls.push(req);
+            return req.action==='vpn-status'?sample:{tunnel:20,enabled:true,health:'No handshake',members:[clientVpn.mac]};
+        }
+    });
+    await screen.device({append(){}},clientVpn,null,()=>{});
+    assert(dialog.innerHTML.includes('New VPN policy'));
+    get('#newProfile input:checked').value='1';
+    get('#reviewPolicy').onclick();
+    assert(dialog.innerHTML.includes('Create and enable'));
+    assert.equal(translate('Create and enable'),'新建并启用');
+    assert.equal(calls.length,1);
+    await get('#activatePolicy').onclick();
+    assert.deepEqual(calls.map(r=>r.action),['vpn-status','vpn-create']);
+    assert.equal(calls[1].enabled,true);
+    assert.equal(calls[1].mac,clientVpn.mac);
+    assert.equal(calls[1].profile,1);
+    assert(dialog.innerHTML.includes('Policy created and enabled.'));
+}
+console.log('A missing device policy opens setup and supports reviewed creation with activation');

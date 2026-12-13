@@ -153,6 +153,11 @@ function vpnView({send,live,esc,choose}){
         }
         function draw(s,saved=false){
             current=last=s;
+            if(s.empty){
+                detail.innerHTML='<p>No VPN policies yet. Choose a device to create the first policy.</p><button id=pickDevice>Choose devices →</button>';
+                get('#pickDevice').onclick=()=>choose(7);
+                return;
+            }
             const profile=id=>'<span translate=no>'+caption(s.profiles.find(p=>p.id===id))+'</span>';
             const tag=live?'Live router':draft?'Simulation':s.captured?'Private snapshot':'Sample data';
             const status=(name,value)=>'<div class=row><span>'+name+'</span><b>'+value+'</b></div>';
@@ -247,7 +252,7 @@ function vpnView({send,live,esc,choose}){
     }
     let last=null;
     const summary=s=>s.members==null?'All devices':s.members.length===1?'1 device':s.members.length+' devices';
-    mount.included=mac=>!!last&&(last.policies||[last]).some(p=>matches(p,mac?.toUpperCase()));
+    mount.included=mac=>!!last&&!last.empty&&(last.policies||[last]).some(p=>matches(p,mac?.toUpperCase()));
     mount.refresh=async(feed,render)=>{
         try{last=live?await send({action:'vpn-status'}):draft||feed}
         catch{last=null}
@@ -265,55 +270,74 @@ function vpnView({send,live,esc,choose}){
             modal.innerHTML=heading+html;
             modal.querySelector('#closeDeviceVpn').onclick=()=>modal.close();
         }
+        const dedicated=p=>p.members?.length===1&&p.members[0]===mac;
+        const unused=s=>s.profiles.filter(p=>!s.policies.some(t=>t.selected===p.id&&dedicated(t)));
         function newPolicy(s){
             const field=sel=>modal.querySelector(sel);
-            const other=s.profiles.find(p=>!s.policies.some(t=>t.selected===p.id&&t.members?.includes(mac)));
-            const initial=other||s.profiles.find(p=>p.id===s.selected);
+            const available=unused(s);
+            const initial=available.find(p=>p.id===s.selected)||available[0];
+            const overlap=s.policies.some(p=>matches(p,mac));
+            const hint=overlap?'Another active policy already covers this device. Check VPN policies first.':
+                'Only this device will use the new policy. The kill switch blocks direct access if the VPN fails.';
             const suggested=p=>((c.name||'Device').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,22)||'Device')+
                 '-'+(p.name||String(p.id)).replace(/[^a-zA-Z0-9_-]/g,'').slice(0,22);
-            show('<h3>New VPN policy</h3>'+profileChoices({...s,selected:initial.id},'newProfile','VPN profile')+
+            show('<h3>New VPN policy</h3>'+profileChoices({profiles:available,selected:initial.id},'newProfile','VPN profile')+
                 '<label class=policyPicker>Policy name<input id=policyName maxlength=48 autocomplete=off></label>'+
-                '<p>Only this device will be included. The new policy stays disabled until you enable it.</p>'+
+                '<p>'+hint+'</p>'+
                 '<div class=row><button id=backPolicy>Back</button><button id=reviewPolicy>Review policy</button></div>');
             const name=field('#policyName');
             name.value=suggested(initial);
             let edited=false;
             name.oninput=()=>{edited=true};
-            const chosen=()=>s.profiles.find(p=>p.id===Number(field('#newProfile input:checked').value));
+            const chosen=()=>available.find(p=>p.id===Number(field('#newProfile input:checked').value));
             field('#newProfile').onchange=()=>{if(!edited)name.value=suggested(chosen())};
-            field('#backPolicy').onclick=()=>loadDevice(s.tunnel);
+            field('#backPolicy').onclick=()=>s.empty?modal.close():loadDevice(s.tunnel,true);
             field('#reviewPolicy').onclick=()=>{
                 const profile=chosen(),title=name.value.trim();
                 if(!title){name.focus();return}
                 show('<h3>Review policy</h3><b translate=no>'+esc(title)+'</b><p translate=no>'+caption(profile)+'</p>'+
                     '<div class=row><span>VPN kill switch</span><b>Enabled</b></div>'+
-                    '<p>Only this device will be included. The new policy stays disabled until you enable it.</p>'+
-                    '<div class=row><button id=backPolicy>Back</button><button id=createPolicy>Save disabled policy</button></div>');
+                    '<p>'+hint+'</p>'+
+                    '<div class=row><button id=backPolicy>Back</button><button id=createPolicy>Save disabled policy</button>'+
+                    (overlap?'':'<button id=activatePolicy>Create and enable</button>')+'</div>');
                 field('#backPolicy').onclick=()=>newPolicy(s);
-                field('#createPolicy').onclick=async()=>{
-                    show('<p>Checking VPN configuration…</p>');
+                async function save(enabled){
+                    show('<p role=status>Waiting for the router to confirm the policy…</p>');
                     try{
-                        last=await send({action:'vpn-create',tunnel:s.tunnel,confirm:true,enabled:false,mac,ip:c.ip,
+                        const created=await send({action:'vpn-create',tunnel:s.tunnel,confirm:true,enabled,mac,ip:c.ip,
                             name:title,profile:profile.id,revision:s.revision,previousBackup:s.backup,previousDelay:s.delay});
+                        last=created;
                         render();
-                        show('<p class=good role=status>Policy saved and verified. VPN remains off for this policy.</p>'+
+                        show('<p class=good role=status>'+(enabled?'Policy created and enabled.':'Policy saved and verified. VPN remains off for this policy.')+'</p>'+
                             '<b translate=no>'+esc(title)+'</b><p translate=no>'+caption(profile)+'</p>'+
+                            (enabled?'<div class=row><span>Handshake</span><b>'+esc(created.health)+'</b></div>':'')+
                             '<button id=showPolicy>View policy</button>');
-                        field('#showPolicy').onclick=()=>loadDevice(last.tunnel);
+                        field('#showPolicy').onclick=()=>loadDevice(created.tunnel);
                     }catch(e){
-                        show('<p class=warn role=alert>'+esc(e.message)+'</p><button id=backPolicy>Refresh</button>');
-                        field('#backPolicy').onclick=()=>loadDevice();
+                        deviceError(e);
                     }
-                };
+                }
+                field('#createPolicy').onclick=()=>save(false);
+                if(!overlap)field('#activatePolicy').onclick=()=>save(true);
             };
         }
         modal.showModal();
-        async function loadDevice(tunnel){
+        const refreshButton='<button id=readDeviceVpn>Refresh VPN status</button>';
+        function readAgain(tunnel){
+            const button=modal.querySelector('#readDeviceVpn');
+            button.onclick=()=>loadDevice(tunnel);
+        }
+        function deviceError(e,tunnel){
+            show('<p class=warn role=alert>'+esc(e.message)+'</p>'+refreshButton);
+            readAgain(tunnel);
+        }
+        async function loadDevice(tunnel,browse=false){
             show('<p>Checking VPN configuration…</p>');
             try{
                 const s=live?await send(tunnel==null?{action:'vpn-status'}:{action:'vpn-status',tunnel}):draft||feed;
+                if(s?.empty)s.policies=[];
                 if(tunnel==null&&s?.policies){
-                    const match=s.policies.find(p=>matches(p,mac))||s.policies.find(p=>p.members?.includes(mac));
+                    const match=s.policies.find(p=>matches(p,mac))||s.policies.find(dedicated)||s.policies.find(p=>p.members?.includes(mac));
                     if(match&&match.tunnel!==s.tunnel)return loadDevice(match.tunnel);
                 }
                 if(!s)throw Error('VPN data unavailable');
@@ -322,6 +346,13 @@ function vpnView({send,live,esc,choose}){
                 if(!modal.open)return;
                 const included=matches(s,mac);
                 const canCreate=live&&s.writable&&s.direct&&s.policies?.length<5&&!s.backup&&mac&&c.ip&&c.online!==false;
+                const offer=canCreate&&unused(s).length>0;
+                if(offer&&!browse&&tunnel==null&&!s.policies.some(p=>matches(p,mac)||dedicated(p)))return newPolicy(s);
+                if(s.empty){
+                    const reason=!s.writable?'Read only. Start the control service with --vpn-writes to allow changes.':
+                        !s.direct?'Review the active network-wide policy in GL.iNet first.':'Verify this online device and its address in GL.iNet.';
+                    return deviceError(Error(reason));
+                }
                 const lastOne=included&&s.members?.length===1;
                 const blocked=!s.direct||s.enabled&&s.members==null?'Review the active network-wide policy in GL.iNet first.':
                     !mac||!included&&(!c.ip||c.online===false)?'Verify this online device and its address in GL.iNet.':
@@ -348,14 +379,15 @@ function vpnView({send,live,esc,choose}){
                     '<div class=row><span>VPN kill switch</span><b>'+(s.kill?'Enabled':'Off')+'</b></div>'+
                     '<p class=warn>'+(blocked||message)+'</p>'+
                     (!s.kill?'<p>Traffic may use the internet directly when the tunnel is down.</p>':'')+
-                    '<div class=row>'+(canCreate?'<button id=newPolicy>New VPN policy</button>':'')+
+                    '<div class=row>'+(live?refreshButton:'')+(offer?'<button id=newPolicy>New VPN policy</button>':'')+
                     (blocked?'':'<button id=applyDeviceVpn>'+action+'</button>')+'</div>');
+                if(live)readAgain(s.tunnel);
                 if(s.policies)modal.querySelector('.policySelect').onchange=e=>loadDevice(Number(e.target.value));
-                if(canCreate)modal.querySelector('#newPolicy').onclick=()=>newPolicy(s);
+                if(offer)modal.querySelector('#newPolicy').onclick=()=>newPolicy(s);
                 if(blocked)return;
                 modal.querySelector('#applyDeviceVpn').onclick=async()=>{
                     const selected=canChoose?Number(modal.querySelector('#deviceProfile input:checked').value):s.selected;
-                    show('<p>Checking VPN configuration…</p>');
+                    show('<p role=status>'+(live?'Waiting for the router to confirm the policy…':'Checking VPN configuration…')+'</p>');
                     try{
                         if(live){
                             last=await send({action:'vpn-device',tunnel:s.tunnel,confirm:true,include:!included,mac,ip:c.ip,profile:selected,
@@ -368,13 +400,16 @@ function vpnView({send,live,esc,choose}){
                         render();
                         show('<p class=good role=status>'+(live?'Configuration read back. Check handshake status.':'Simulation updated')+'</p>'+
                             '<b>'+(mount.included(mac)?'Included':'Not included')+'</b> · <span translate=no>'+
-                            caption(last.profiles.find(p=>p.id===last.selected))+'</span>');
+                            caption(last.profiles.find(p=>p.id===last.selected))+'</span>'+
+                            (live?'<div class=row><span>Handshake</span><b>'+esc(last.health)+'</b></div>'+
+                                refreshButton:''));
+                        if(live)readAgain(s.tunnel);
                     }catch(e){
                         last=null;render();
-                        show('<p class=warn role=alert>'+esc(e.message)+'</p><p>Check the VPN service and GL.iNet dashboard before retrying.</p>');
+                        deviceError(e,s.tunnel);
                     }
                 };
-            }catch(e){show('<p class=warn role=alert>'+esc(e.message)+'</p>')}
+            }catch(e){deviceError(e,tunnel)}
         }
         await loadDevice();
     };
