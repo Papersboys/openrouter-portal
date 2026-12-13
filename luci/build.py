@@ -14,7 +14,10 @@ preview.write_text(shell.replace('/* panel */',panel).replace('/* boot */',(base
 preview.with_name('lab.html').write_text((base/'lab.html').read_text().replace('/* client table */',clients))
 
 name='luci-app-orbit'
-menu={'admin/status/orbit':dict(title='Orbit',order=9,action=dict(type='view',path='status/orbit'),depends=dict(acl=[name]))}
+# LuCI's resource query string follows its own release. Give Orbit updates
+# a distinct script URL even when the firmware version stays unchanged.
+view_path='status/orbit_'+hashlib.sha256(view.encode()).hexdigest()[:12]
+menu={'admin/status/orbit':dict(title='Orbit',order=9,action=dict(type='view',path=view_path),depends=dict(acl=[name]))}
 acl={name:dict(description='Read Orbit network status',read=dict(
     ubus={'system':['board','info'],'network.interface':['dump'],'luci-rpc':['getNetworkDevices','getDHCPLeases'],'uci':['get'],'file':['read']},file={'/tmp/orbit-clients.json':['read']},
     uci=['sqm']))}
@@ -27,7 +30,7 @@ files={'www/orbit/index.html':router_login().encode(),
        'usr/share/orbit/boost.py':(base.parent/'collector/boost.py').read_bytes(),
        'usr/share/orbit/controls.py':(base.parent/'collector/controls.py').read_bytes(),
        'usr/share/orbit/deco.py':(base.parent/'collector/deco.py').read_bytes(),
-       'www/luci-static/resources/view/status/orbit.js':view.encode(),
+       'www/luci-static/resources/view/'+view_path+'.js':view.encode(),
        'usr/share/luci/menu.d/'+name+'.json':json.dumps(menu).encode(),
        'usr/share/rpcd/acl.d/'+name+'.json':json.dumps(acl).encode()}
 
@@ -50,7 +53,7 @@ def archive(entries):
     return gzip.compress(buf.getvalue(),mtime=0)
 
 control=f"""Package: {name}
-Version: 0.19.0-5
+Version: 0.19.0-7
 Architecture: all
 Depends: luci-base, rpcd-mod-luci
 Maintainer: Papersboys
@@ -59,7 +62,7 @@ Installed-Size: {sum(map(len,files.values()))}
 Description: Orbit devices, traffic and opt-in client controls for LuCI
 """
 ipk=archive({'debian-binary':b'2.0\n','control.tar.gz':archive({'control':control.encode()}),'data.tar.gz':archive(files)})
-dest=base.parent/'work'/f'{name}_0.19.0-5_all.ipk'
+dest=base.parent/'work'/f'{name}_0.19.0-7_all.ipk'
 dest.parent.mkdir(exist_ok=True)
 dest.write_bytes(ipk)
 print(dest.name,len(ipk),hashlib.sha256(ipk).hexdigest())

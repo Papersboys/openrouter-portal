@@ -46,7 +46,7 @@ function controlDialog(root, mode, send, esc, states=new Map(), title=node=>node
         }
         function fail(e){busy=false;content('<p role=alert>'+esc(e.message)+'</p>')}
         function paint(s, success=''){
-            states.set(id,s);mark();boost?.refresh();
+            states.set(id,s);mark();boost?.policyChanged(id,s);
             const safe=s.safe&&(demo||s.ip===c.ip);
             const boosted=boost?.active===(c.mac?.toUpperCase()||c.name);
             const canLimit=safe&&!s.accelerated&&!boosted;
@@ -126,28 +126,47 @@ function boostControls(root,mode,send,policies){
         const {active,busy,configured,error,pending}=session;
         const selected=clients.find(c=>identity(c)===active);
         const effect={uncapped:'Limits lifted',priority:'Priority enabled',both:'Priority enabled · Limits lifted'}[session.mode];
-        note.className='boostNote'+(error||pending?' error':active?' on':'');
-        note.textContent=(live?'':'Simulation · ')+(error?error+' ':'')+(busy?'Checking boost…':
-            active?(pending?'Check boost status':effect)+' · '+(selected?.name||active):
+        const missing=session.unavailable;
+        note.className='boostNote'+(missing||error||pending?' error':active?' on':'');
+        const message=busy||(session.checking&&!session.checked)?'Checking boost…':
+            missing?'Could not read Boost status. Retrying automatically.':
+            error||(active?(pending?'Check boost status':effect):
             configured?'Boost gives one device priority and lifts its speed limits until you undo it.':
-            'Boost lifts existing speed limits. Traffic priority requires LAN CAKE queues.');
-        if(active&&!busy){
+            'Boost can lift existing caps. Device priority is off.');
+        note.textContent=(live?'':'Simulation · ')+message;
+        if(active&&!missing&&!busy){
+            const name=document.createElement('span');
+            name.setAttribute('translate','no');
+            name.textContent=' · '+(selected?.name||active);
+            note.append(name);
             const undo=document.createElement('button');
-            undo.type='button';undo.textContent='Undo boost';
+            undo.type='button';undo.textContent='Undo boost';undo.disabled=!!session.checking;
             undo.onclick=()=>toggle(live?{mac:active}:{name:active},true);
             note.append(undo);
+        }
+        if(live&&!busy&&(missing||error||!configured&&!active)){
+            const retry=document.createElement('button');
+            retry.type='button';
+            retry.textContent=missing?'Retry':'Refresh';
+            retry.disabled=!!session.checking;
+            retry.onclick=()=>checkStatus(true);
+            note.append(retry);
         }
         root.querySelectorAll('[data-boost]').forEach(b=>{
             const c=rows[b.dataset.boost],id=identity(c),on=active===id;
             const policy=policies.get(c.mac||c.name);
-            const reason=on?'Restore previous policy':session.unavailable?'Check the Orbit control service':active?'Undo the current boost first':
+            const capOnly=live&&!configured&&!on;
+            const uncapped=capOnly&&!missing&&session.caps?.[id]===false;
+            const reason=missing?'Check the Orbit control service':on?'Restore previous policy':active?'Undo the current boost first':
                 stale?'Wait for a fresh snapshot':c.online===false?'Device offline':
-                policy?.blocked?'Resume internet first':live&&(!c.mac||!c.ip)?'Address unavailable':'';
-            b.disabled=busy||(!on&&!!reason);
+                policy?.blocked?'Resume internet first':live&&(!c.mac||!c.ip)?'Address unavailable':
+                uncapped?'This device has no speed limit.':'';
+            const label=on?'Undo':uncapped?'Unlimited':capOnly&&!missing&&session.checked?'Lift cap':'Boost';
+            b.disabled=busy||session.checking||missing||(!on&&!!reason);
             b.setAttribute('aria-pressed',String(on));
-            b.setAttribute('aria-label',(on?'Undo boost for ':'Boost ')+c.name);
+            b.setAttribute('aria-label',(on?'Undo boost for':label)+' '+c.name);
             b.title=reason||(configured?'Prioritize this device and lift its speed limits':'Lift this device’s speed limits');
-            b.innerHTML=bolt+(on?'Undo':'Boost');
+            b.innerHTML=(uncapped?'':bolt)+label;
             b.closest('.line').classList.toggle('boosted',on);
             b.onclick=()=>toggle(c,on);
             const manage=b.parentElement.querySelector('[data-control]');
@@ -165,14 +184,16 @@ function boostControls(root,mode,send,policies){
 
     async function toggle(c,undo){
         const id=identity(c);
-        if(session.busy||(undo?session.active!==id:!!session.active))return;
+        if(session.busy||session.checking||session.unavailable||(undo?session.active!==id:!!session.active))return;
         session.busy=true;session.error='';session.target=id;refresh();
         try{
             if(live){
                 const result=await send({action:undo?'unboost':'boost',mac:c.mac,ip:c.ip});
-                if(result.active!==(undo?null:id))throw Error('Unexpected boost status. Reopen Devices.');
-                Object.assign(session,result);
+                // LuCI drops JSON nulls, including active after a successful Undo.
+                if((result.active??null)!==(undo?null:id))throw Error('Unexpected boost status. Reopen Devices.');
+                applyStatus(result);
                 policies.delete(c.mac);
+                if(undo&&!result.configured)session.nextCheck=0;
             }else{
                 const key=undo?session.key:c.mac||c.name;
                 const policy=policies.get(key)||{down:0,up:0,blocked:false,safe:true};
@@ -190,25 +211,49 @@ function boostControls(root,mode,send,policies){
         }catch(e){
             session.error=e.message||'Could not verify boost. Check the router.';
             if(live){
-                try{Object.assign(session,await send({action:'boost-status'}))}
-                catch{session.unavailable=true;session.error+=' Reopen Devices to refresh.'}
+                try{applyStatus(await send({action:'boost-status'}))}
+                catch{session.unavailable=true;session.nextCheck=Date.now()+10000}
             }
         }finally{
             session.busy=false;session.repaint();
         }
     }
 
-    session.repaint=()=>{session.mark?.();refresh()};
-    if(live&&!session.busy){
-        session.busy=true;
-        send({action:'boost-status'}).then(state=>{
-            Object.assign(session,state,{error:'',unavailable:false});
-        }).catch(()=>{session.unavailable=true;session.error='Boost unavailable. Check the Orbit control service.'})
-          .finally(()=>{session.busy=false;session.repaint()});
+    function applyStatus(state){
+        if(typeof state?.configured!=='boolean')throw Error('Unexpected boost status. Reopen Devices.');
+        Object.assign(session,{active:state.active??null,configured:state.configured,
+            pending:!!state.pending,mode:state.mode,caps:state.caps??{},unavailable:false,
+            checked:true,nextCheck:Date.now()+30000});
     }
+    async function checkStatus(manual=false){
+        if(!live||session.checking||session.busy)return;
+        session.checking=true;
+        if(manual)session.error='';
+        session.repaint();
+        try{
+            applyStatus(await send({action:'boost-status'}));
+        }catch{
+            session.unavailable=true;
+            session.nextCheck=Date.now()+10000;
+        }finally{
+            session.checking=false;
+            session.repaint();
+        }
+    }
+
+    session.repaint=()=>{session.mark?.();refresh()};
+    if(live)checkStatus(true);
     return {
         get active(){return session.active},
-        refresh,
-        bind(next,all,isStale,mark){rows=next;clients=all;stale=isStale;session.mark=mark;refresh()}
+        policyChanged(id,state){
+            if(live&&session.caps)session.caps[id.toUpperCase()]=!!(state.down||state.up);
+            if(session.target===id.toUpperCase())session.error='';
+            refresh();
+        },
+        bind(next,all,isStale,mark){
+            rows=next;clients=all;stale=isStale;session.mark=mark;
+            if(live&&!document.hidden&&Date.now()>=session.nextCheck)checkStatus();
+            refresh();
+        }
     };
 }

@@ -131,3 +131,25 @@ class TestBoost(unittest.TestCase):
         self.f.device['online']=True
         self.request('unboost')
         self.assertEqual(self.f.device['limit_tx'],625)
+
+    def test_status_lists_caps_without_writes_or_private_client_details(self):
+        self.service = Boost(self.folder.name)
+        state = self.request('boost-status')
+        self.assertEqual(state['caps'], {self.f.admin['mac']: False, self.f.device['mac']: True})
+        self.f.device['limit_rx'] = None
+        self.assertNotIn(self.f.device['mac'], self.request('boost-status')['caps'])
+        self.f.admin['online'] = False
+        self.assertEqual(self.request('boost-status')['caps'], {})
+        self.assertFalse(self.f.writes)
+
+    def test_status_fits_luci_and_handles_missing_client_read(self):
+        import json
+        service = Boost(self.folder.name)
+        clients = [dict(mac=f'02:00:00:00:00:{n:02X}', online=True, limit_rx=0, limit_tx=0)
+                   for n in range(240)]
+        def status(call):
+            return dispatch(call, {'action': 'boost-status'}, service)
+        result = status(lambda *args: {'clients': clients})
+        self.assertLess(len(json.dumps({'state': result}).encode()) + 1, 4096)
+        self.assertNotIn('caps', status(lambda *args: {}))
+        self.assertFalse(status(lambda *args: {})['configured'])

@@ -20,7 +20,7 @@ The login screen comes from the router package. All dashboard screenshots use th
 
 ## Flint 2 test results
 
-**Experimental build 0.19.0-5** was installed on a GL-MT6000 running GL.iNet firmware 4.8.1 with OpenWrt 21.02-SNAPSHOT. All twelve installed files matched the package checksums.
+**Experimental build 0.19.0-7** was installed on a GL-MT6000 running GL.iNet firmware 4.8.1 with OpenWrt 21.02-SNAPSHOT. All twelve installed files matched the package checksums.
 
 | Feature | Verified on this setup |
 | --- | --- |
@@ -146,7 +146,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.19.0-5_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.19.0-7_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -177,7 +177,7 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.19.0-5_all.ipk
+opkg install /tmp/luci-app-orbit_0.19.0-7_all.ipk
 ```
 
 Open the LuCI HTTPS listener at `/orbit/` or sign in to LuCI and open **Status → Orbit**. On the tested firmware, LuCI used port 8443 for HTTPS. Verify the router certificate before entering credentials.
@@ -288,13 +288,17 @@ The startup script adds `--vpn-writes` only when that file exists. This makes th
 
 ### 5. Boost one device
 
-In **Devices**, click **Boost** on an online client. The action runs immediately. Click **Undo** on that row or **Undo boost** above the list, even if a search hides the client. One device can be boosted at a time.
+In **Devices**, click **Boost** on an online client with priority support or **Lift cap** to remove a speed limit. The action runs immediately. Click **Undo** on that row or **Undo boost** above the list, even if a search hides the client. One device can be boosted at a time.
 
 | Setup | What Boost does |
 | --- | --- |
 | Offline preview | Simulates priority and removes simulated limits until Undo or reload. |
-| Standard Orbit control service | Lifts an existing GL.iNet speed cap. If the device is already uncapped, Orbit explains why there is nothing to change. |
+| Standard Orbit control service | Shows **Unlimited** for verified uncapped clients and **Lift cap** for capped clients. Orbit rechecks the policy on click. |
 | Control service with LAN CAKE priority | Adds a higher traffic class for the selected MAC in both directions and lifts its existing cap. |
+
+The visible device table refreshes Boost status about every 30 seconds. If a read fails, Orbit retries after about 10 seconds or when you choose **Retry**. It never retries a policy change automatically. A status response includes cap flags for up to 128 online clients to stay within the LuCI reply limit. Use **Manage** to check any device whose cap is unknown.
+
+“**不限速**”表示这台设备当前没有可解除的限速。只有启用了兼容的局域网优先队列，才可以为未限速设备优先分配带宽。读取状态失败时，页面会自动重试，也可以点击“**重试**”。
 
 For optional priority, the router must already have two compatible **LAN-side** root CAKE queues in `diffserv4` mode, one on the LAN interface and one on its ingress IFB. Verify the interface names and that client MAC addresses are visible there. A WAN-only shaper cannot be used for this mode. The example below assumes `br-lan` and `ifb4br-lan`. Run this instead of the standard control service command only if those are the configured queues.
 

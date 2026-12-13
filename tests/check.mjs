@@ -1,8 +1,9 @@
+import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.19.0-5_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.19.0-7_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 // opkg does not create missing parents when unpacking regular files.
@@ -16,7 +17,10 @@ for(const member of members){
 const acl=JSON.parse(extract(files,'usr/share/rpcd/acl.d/luci-app-orbit.json'))['luci-app-orbit'];
 assert.deepEqual(Object.keys(acl),['description','read']);
 assert.deepEqual(acl.read.uci,['sqm']);
-const script=extract(files,'www/luci-static/resources/view/status/orbit.js').toString();
+const viewPath=JSON.parse(extract(files,'usr/share/luci/menu.d/luci-app-orbit.json'))['admin/status/orbit'].action.path;
+assert.match(viewPath,/^status\/orbit_[0-9a-f]{12}$/);
+const script=extract(files,'www/luci-static/resources/view/'+viewPath+'.js').toString();
+assert.equal(viewPath,'status/orbit_'+createHash('sha256').update(script).digest('hex').slice(0,12));
 const panel=read('luci/language.js')+read('luci/performance.js')+read('luci/map.js')+read('luci/deco.js')+read('luci/controls.js')+read('luci/devices.js')+read('luci/overview.js')+read('luci/vpn.js')+read('luci/panel.js');
 assert(script.includes(panel));
 assert(!script.includes('showOpenWrt'));
@@ -390,3 +394,57 @@ for(const writable of [false,true]){
     assert(vpnModal.innerHTML.includes(writable?'Enable VPN for this device':'Read only.'));
 }
 console.log('Device VPN dialog checks status without changing the tunnel and respects write opt-in');
+
+// LuCI omits null fields. A transient status error should recover without
+// reloading the page, changing a policy, or replaying a write.
+{
+    let clock=0;
+    const fakeDoc={hidden:false,createElement:()=>({setAttribute(){}})};
+    const makeBoost=new Function('document','Date',panel+';return boostControls')(fakeDoc,{now:()=>clock});
+    const banner={append(el){this.button=el}};
+    const buttons=[];
+    const root={querySelector:()=>banner,querySelectorAll:()=>buttons};
+    const actions=[];
+    let fail=true,capped=false;
+    const model=makeBoost(root,'live',async req=>{
+        actions.push(req.action);
+        if(fail)throw Error('Transient failure');
+        if(req.action==='boost')return {configured:false,active:clientVpn.mac,mode:'uncapped'};
+        if(req.action==='unboost')return {configured:false};
+        return {configured:false,caps:{[clientVpn.mac]:capped}};
+    },new Map());
+    const row={classList:{toggle(){}},querySelector:s=>s==='.id'?{append(){}}:null};
+    const button={dataset:{boost:'0'},parentElement:{querySelector:()=>({})},closest:()=>row,setAttribute(){}};
+    buttons.push(button);
+    const update=()=>model.bind([clientVpn],[clientVpn],false,()=>{});
+    const settle=()=>new Promise(resolve=>setImmediate(resolve));
+    update();
+    await settle();
+    assert.equal(translate(banner.textContent),'暂时无法读取加速状态，正在自动重试。');
+    assert.equal(translate(banner.button.textContent),'重试');
+    assert(button.disabled);
+    clock=10000;
+    fakeDoc.hidden=true;
+    update();
+    assert.deepEqual(actions,['boost-status']);
+    fakeDoc.hidden=false;
+    fail=false;
+    update();update();
+    await settle();
+    assert.deepEqual(actions,['boost-status','boost-status']);
+    assert.equal(translate(banner.textContent),'当前仅支持解除限速，未启用设备带宽优先分配。');
+    assert.equal(translate(button.innerHTML),'不限速');
+    assert(button.disabled);
+    capped=true;
+    await banner.button.onclick();
+    assert(!button.disabled);
+    assert(button.innerHTML.endsWith('Lift cap'));
+    await button.onclick();
+    assert.equal(model.active,clientVpn.mac);
+    await banner.button.onclick();
+    assert.equal(model.active,null);
+    assert.deepEqual(actions.slice(-2),['boost','unboost']);
+    model.policyChanged(clientVpn.mac,{up:0,down:0});
+    assert(button.disabled);
+    console.log('Boost status retries, Chinese copy, cap controls and LuCI Undo passed');
+}

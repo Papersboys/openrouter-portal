@@ -136,8 +136,10 @@ const orbitChinese=new Map(Object.entries({
     'Only DHCP leases are available. Connect the Deco collector for mesh nodes and per-device rates.':'目前仅有 DHCP 租约。连接 Deco 采集器后可查看所属节点和单台设备的速率。',
     'Simulation':'模拟','Simulated':'模拟','Priority enabled':'已优先分配带宽','Limits lifted':'已解除限速','Checking boost…':'正在检查加速状态…',
     'Check boost status':'请检查加速状态','Boost gives one device priority and lifts its speed limits until you undo it.':'加速会优先为一台设备分配带宽并解除限速，直到你撤销为止。',
-    'Boost lifts existing speed limits. Traffic priority requires LAN CAKE queues.':'加速会解除现有限速。优先分配带宽需要配置局域网 CAKE 队列。',
-    'Boost unavailable. Check the Orbit control service.':'加速不可用，请检查 Orbit 控制服务。','Restore previous policy':'恢复原有策略',
+    'Boost can lift existing caps. Device priority is off.':'当前仅支持解除限速，未启用设备带宽优先分配。',
+    'Could not read Boost status. Retrying automatically.':'暂时无法读取加速状态，正在自动重试。',
+    'This device has no speed limit.':'此设备未设置限速。','Lift cap':'解除限速','Retry':'重试',
+    'Restore previous policy':'恢复原有策略',
     'Check the Orbit control service':'请检查 Orbit 控制服务','Undo the current boost first':'请先撤销当前加速',
     'Wait for a fresh snapshot':'请等待快照更新','Device offline':'设备已离线','Resume internet first':'请先恢复上网',
     'Address unavailable':'暂无地址','Prioritize this device and lift its speed limits':'优先为此设备分配带宽并解除限速',
@@ -184,7 +186,7 @@ for(const [key,value] of Object.entries({
     'Controls unavailable. Start the optional Orbit service on the Flint.':'控制不可用，请在 Flint 上启动 Orbit 控制服务。',
     'Orbit controls require an authenticated root session.':'请使用 root 账号登录后再操作。','Unable to verify the change.':'无法验证更改。',
     'Device state changed. Reopen controls to review the new state.':'设备状态已变更，请重新打开控制面板核对。',
-    'Already uncapped. Enable LAN CAKE priority in the Orbit service to boost this device.':'当前没有限速。请在 Orbit 服务中启用局域网 CAKE 优先级。',
+    'Already uncapped. Enable LAN CAKE priority in the Orbit service to boost this device.':'这台设备已不限速，路由器尚未配置设备优先队列。',
     'Boost requires network acceleration to be off. No settings changed.':'加速需要先关闭网络加速。未更改任何设置。',
     'No unique match in the Flint client list.':'在 Flint 客户端列表中无法唯一匹配该设备。',
     'Traffic control unavailable. Check tc, CAKE and the LAN queues.':'流量控制不可用，请检查 tc、CAKE 和局域网队列。',
@@ -231,7 +233,7 @@ function orbitTranslate(text){
     let result=orbitChinese.get(s);
     if(!result){
         result=s
-            .replace(/^(Manage|Undo boost for|Boost) (.+)$/,(_,action,name)=>({Manage:'管理',Boost:'加速','Undo boost for':'撤销加速'}[action])+' '+name)
+            .replace(/^(Manage|Undo boost for|Boost|Unlimited|Lift cap) (.+)$/,(_,action,name)=>(action==='Undo boost for'?'撤销加速':phrase(action))+' '+name)
             .replace(/^Restart (.+) only\?$/,'仅重启 $1？')
             .replace(/(\d+) clients? may disconnect\. Other devices may also rely on this satellite\./,'$1 台客户端可能会断开连接。其他设备也可能依赖该子节点。')
             .replace(/Simulation complete\. (\d+) clients? could lose their connection\. No reboot sent\./,'模拟完成。$1 台客户端可能会断开连接。未发送重启命令。')

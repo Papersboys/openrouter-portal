@@ -234,8 +234,10 @@ const orbitChinese=new Map(Object.entries({
     'Only DHCP leases are available. Connect the Deco collector for mesh nodes and per-device rates.':'目前仅有 DHCP 租约。连接 Deco 采集器后可查看所属节点和单台设备的速率。',
     'Simulation':'模拟','Simulated':'模拟','Priority enabled':'已优先分配带宽','Limits lifted':'已解除限速','Checking boost…':'正在检查加速状态…',
     'Check boost status':'请检查加速状态','Boost gives one device priority and lifts its speed limits until you undo it.':'加速会优先为一台设备分配带宽并解除限速，直到你撤销为止。',
-    'Boost lifts existing speed limits. Traffic priority requires LAN CAKE queues.':'加速会解除现有限速。优先分配带宽需要配置局域网 CAKE 队列。',
-    'Boost unavailable. Check the Orbit control service.':'加速不可用，请检查 Orbit 控制服务。','Restore previous policy':'恢复原有策略',
+    'Boost can lift existing caps. Device priority is off.':'当前仅支持解除限速，未启用设备带宽优先分配。',
+    'Could not read Boost status. Retrying automatically.':'暂时无法读取加速状态，正在自动重试。',
+    'This device has no speed limit.':'此设备未设置限速。','Lift cap':'解除限速','Retry':'重试',
+    'Restore previous policy':'恢复原有策略',
     'Check the Orbit control service':'请检查 Orbit 控制服务','Undo the current boost first':'请先撤销当前加速',
     'Wait for a fresh snapshot':'请等待快照更新','Device offline':'设备已离线','Resume internet first':'请先恢复上网',
     'Address unavailable':'暂无地址','Prioritize this device and lift its speed limits':'优先为此设备分配带宽并解除限速',
@@ -282,7 +284,7 @@ for(const [key,value] of Object.entries({
     'Controls unavailable. Start the optional Orbit service on the Flint.':'控制不可用，请在 Flint 上启动 Orbit 控制服务。',
     'Orbit controls require an authenticated root session.':'请使用 root 账号登录后再操作。','Unable to verify the change.':'无法验证更改。',
     'Device state changed. Reopen controls to review the new state.':'设备状态已变更，请重新打开控制面板核对。',
-    'Already uncapped. Enable LAN CAKE priority in the Orbit service to boost this device.':'当前没有限速。请在 Orbit 服务中启用局域网 CAKE 优先级。',
+    'Already uncapped. Enable LAN CAKE priority in the Orbit service to boost this device.':'这台设备已不限速，路由器尚未配置设备优先队列。',
     'Boost requires network acceleration to be off. No settings changed.':'加速需要先关闭网络加速。未更改任何设置。',
     'No unique match in the Flint client list.':'在 Flint 客户端列表中无法唯一匹配该设备。',
     'Traffic control unavailable. Check tc, CAKE and the LAN queues.':'流量控制不可用，请检查 tc、CAKE 和局域网队列。',
@@ -329,7 +331,7 @@ function orbitTranslate(text){
     let result=orbitChinese.get(s);
     if(!result){
         result=s
-            .replace(/^(Manage|Undo boost for|Boost) (.+)$/,(_,action,name)=>({Manage:'管理',Boost:'加速','Undo boost for':'撤销加速'}[action])+' '+name)
+            .replace(/^(Manage|Undo boost for|Boost|Unlimited|Lift cap) (.+)$/,(_,action,name)=>(action==='Undo boost for'?'撤销加速':phrase(action))+' '+name)
             .replace(/^Restart (.+) only\?$/,'仅重启 $1？')
             .replace(/(\d+) clients? may disconnect\. Other devices may also rely on this satellite\./,'$1 台客户端可能会断开连接。其他设备也可能依赖该子节点。')
             .replace(/Simulation complete\. (\d+) clients? could lose their connection\. No reboot sent\./,'模拟完成。$1 台客户端可能会断开连接。未发送重启命令。')
@@ -1353,7 +1355,7 @@ function controlDialog(root, mode, send, esc, states=new Map(), title=node=>node
         }
         function fail(e){busy=false;content('<p role=alert>'+esc(e.message)+'</p>')}
         function paint(s, success=''){
-            states.set(id,s);mark();boost?.refresh();
+            states.set(id,s);mark();boost?.policyChanged(id,s);
             const safe=s.safe&&(demo||s.ip===c.ip);
             const boosted=boost?.active===(c.mac?.toUpperCase()||c.name);
             const canLimit=safe&&!s.accelerated&&!boosted;
@@ -1433,28 +1435,47 @@ function boostControls(root,mode,send,policies){
         const {active,busy,configured,error,pending}=session;
         const selected=clients.find(c=>identity(c)===active);
         const effect={uncapped:'Limits lifted',priority:'Priority enabled',both:'Priority enabled · Limits lifted'}[session.mode];
-        note.className='boostNote'+(error||pending?' error':active?' on':'');
-        note.textContent=(live?'':'Simulation · ')+(error?error+' ':'')+(busy?'Checking boost…':
-            active?(pending?'Check boost status':effect)+' · '+(selected?.name||active):
+        const missing=session.unavailable;
+        note.className='boostNote'+(missing||error||pending?' error':active?' on':'');
+        const message=busy||(session.checking&&!session.checked)?'Checking boost…':
+            missing?'Could not read Boost status. Retrying automatically.':
+            error||(active?(pending?'Check boost status':effect):
             configured?'Boost gives one device priority and lifts its speed limits until you undo it.':
-            'Boost lifts existing speed limits. Traffic priority requires LAN CAKE queues.');
-        if(active&&!busy){
+            'Boost can lift existing caps. Device priority is off.');
+        note.textContent=(live?'':'Simulation · ')+message;
+        if(active&&!missing&&!busy){
+            const name=document.createElement('span');
+            name.setAttribute('translate','no');
+            name.textContent=' · '+(selected?.name||active);
+            note.append(name);
             const undo=document.createElement('button');
-            undo.type='button';undo.textContent='Undo boost';
+            undo.type='button';undo.textContent='Undo boost';undo.disabled=!!session.checking;
             undo.onclick=()=>toggle(live?{mac:active}:{name:active},true);
             note.append(undo);
+        }
+        if(live&&!busy&&(missing||error||!configured&&!active)){
+            const retry=document.createElement('button');
+            retry.type='button';
+            retry.textContent=missing?'Retry':'Refresh';
+            retry.disabled=!!session.checking;
+            retry.onclick=()=>checkStatus(true);
+            note.append(retry);
         }
         root.querySelectorAll('[data-boost]').forEach(b=>{
             const c=rows[b.dataset.boost],id=identity(c),on=active===id;
             const policy=policies.get(c.mac||c.name);
-            const reason=on?'Restore previous policy':session.unavailable?'Check the Orbit control service':active?'Undo the current boost first':
+            const capOnly=live&&!configured&&!on;
+            const uncapped=capOnly&&!missing&&session.caps?.[id]===false;
+            const reason=missing?'Check the Orbit control service':on?'Restore previous policy':active?'Undo the current boost first':
                 stale?'Wait for a fresh snapshot':c.online===false?'Device offline':
-                policy?.blocked?'Resume internet first':live&&(!c.mac||!c.ip)?'Address unavailable':'';
-            b.disabled=busy||(!on&&!!reason);
+                policy?.blocked?'Resume internet first':live&&(!c.mac||!c.ip)?'Address unavailable':
+                uncapped?'This device has no speed limit.':'';
+            const label=on?'Undo':uncapped?'Unlimited':capOnly&&!missing&&session.checked?'Lift cap':'Boost';
+            b.disabled=busy||session.checking||missing||(!on&&!!reason);
             b.setAttribute('aria-pressed',String(on));
-            b.setAttribute('aria-label',(on?'Undo boost for ':'Boost ')+c.name);
+            b.setAttribute('aria-label',(on?'Undo boost for':label)+' '+c.name);
             b.title=reason||(configured?'Prioritize this device and lift its speed limits':'Lift this device’s speed limits');
-            b.innerHTML=bolt+(on?'Undo':'Boost');
+            b.innerHTML=(uncapped?'':bolt)+label;
             b.closest('.line').classList.toggle('boosted',on);
             b.onclick=()=>toggle(c,on);
             const manage=b.parentElement.querySelector('[data-control]');
@@ -1472,14 +1493,16 @@ function boostControls(root,mode,send,policies){
 
     async function toggle(c,undo){
         const id=identity(c);
-        if(session.busy||(undo?session.active!==id:!!session.active))return;
+        if(session.busy||session.checking||session.unavailable||(undo?session.active!==id:!!session.active))return;
         session.busy=true;session.error='';session.target=id;refresh();
         try{
             if(live){
                 const result=await send({action:undo?'unboost':'boost',mac:c.mac,ip:c.ip});
-                if(result.active!==(undo?null:id))throw Error('Unexpected boost status. Reopen Devices.');
-                Object.assign(session,result);
+                // LuCI drops JSON nulls, including active after a successful Undo.
+                if((result.active??null)!==(undo?null:id))throw Error('Unexpected boost status. Reopen Devices.');
+                applyStatus(result);
                 policies.delete(c.mac);
+                if(undo&&!result.configured)session.nextCheck=0;
             }else{
                 const key=undo?session.key:c.mac||c.name;
                 const policy=policies.get(key)||{down:0,up:0,blocked:false,safe:true};
@@ -1497,26 +1520,50 @@ function boostControls(root,mode,send,policies){
         }catch(e){
             session.error=e.message||'Could not verify boost. Check the router.';
             if(live){
-                try{Object.assign(session,await send({action:'boost-status'}))}
-                catch{session.unavailable=true;session.error+=' Reopen Devices to refresh.'}
+                try{applyStatus(await send({action:'boost-status'}))}
+                catch{session.unavailable=true;session.nextCheck=Date.now()+10000}
             }
         }finally{
             session.busy=false;session.repaint();
         }
     }
 
-    session.repaint=()=>{session.mark?.();refresh()};
-    if(live&&!session.busy){
-        session.busy=true;
-        send({action:'boost-status'}).then(state=>{
-            Object.assign(session,state,{error:'',unavailable:false});
-        }).catch(()=>{session.unavailable=true;session.error='Boost unavailable. Check the Orbit control service.'})
-          .finally(()=>{session.busy=false;session.repaint()});
+    function applyStatus(state){
+        if(typeof state?.configured!=='boolean')throw Error('Unexpected boost status. Reopen Devices.');
+        Object.assign(session,{active:state.active??null,configured:state.configured,
+            pending:!!state.pending,mode:state.mode,caps:state.caps??{},unavailable:false,
+            checked:true,nextCheck:Date.now()+30000});
     }
+    async function checkStatus(manual=false){
+        if(!live||session.checking||session.busy)return;
+        session.checking=true;
+        if(manual)session.error='';
+        session.repaint();
+        try{
+            applyStatus(await send({action:'boost-status'}));
+        }catch{
+            session.unavailable=true;
+            session.nextCheck=Date.now()+10000;
+        }finally{
+            session.checking=false;
+            session.repaint();
+        }
+    }
+
+    session.repaint=()=>{session.mark?.();refresh()};
+    if(live)checkStatus(true);
     return {
         get active(){return session.active},
-        refresh,
-        bind(next,all,isStale,mark){rows=next;clients=all;stale=isStale;session.mark=mark;refresh()}
+        policyChanged(id,state){
+            if(live&&session.caps)session.caps[id.toUpperCase()]=!!(state.down||state.up);
+            if(session.target===id.toUpperCase())session.error='';
+            refresh();
+        },
+        bind(next,all,isStale,mark){
+            rows=next;clients=all;stale=isStale;session.mark=mark;
+            if(live&&!document.hidden&&Date.now()>=session.nextCheck)checkStatus();
+            refresh();
+        }
     };
 }
 // This table is shared by the static export, the simulator and the LuCI view.

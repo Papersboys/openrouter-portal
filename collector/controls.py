@@ -140,7 +140,27 @@ def handle(call, req, sleep=time.sleep):
 def dispatch(call, req, boost, sleep=time.sleep):
     action=req.get('action')
     if action=='boost-status':
-        return boost.describe()
+        state = boost.describe()
+        if not state.get('configured') and not state.get('active'):
+            # One read for the whole table. Keep the response inside LuCI's
+            # 4096-byte socket budget. Missing entries are unknown, never zero.
+            try:
+                clients = call('clients', 'get_list', {})['clients']
+                caps = {}
+                for client in clients:
+                    key = str(client.get('mac', '')).upper()
+                    rates = (client.get('limit_rx'), client.get('limit_tx'))
+                    if (client.get('online') is True and
+                            re.fullmatch(r'(?:[0-9A-F]{2}:){5}[0-9A-F]{2}', key) and
+                            all(type(rate) is int and rate >= 0 for rate in rates)):
+                        caps[key] = any(rates)
+                        if len(caps) == 128:
+                            break
+                state['caps'] = caps
+            except (Denied, OSError, ValueError, TypeError, KeyError, AttributeError, http.client.HTTPException):
+                # A telemetry gap must not hide the service or prevent Undo.
+                pass
+        return state
     if action not in ('boost','unboost'):
         active=boost.current()
         if (action in ('limit','clear') and active
