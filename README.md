@@ -2,7 +2,13 @@
 
 Orbit is a network dashboard for the GL.iNet Flint 2 (GL-MT6000) and TP-Link Deco mesh systems. Select a room to see which devices use its Deco, how much traffic they’re moving, and which internet links are up.
 
-**Version 0.9 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
+**Version 0.10 · Experimental.** The offline dashboard runs in a browser. The LuCI package targets OpenWrt 21.02 on GL.iNet firmware. Installation, live polling through the installed panel, and enforcement of device policies on the router remain unverified.
+
+## English / 简体中文
+
+Choose **中文** or **English** in the dashboard header. Orbit starts in Simplified Chinese for Chinese browser locales and remembers your choice in browser storage when available. The separate incident lab is in English.
+
+打开 [离线演示](preview/index.html)，点击右上角的 **中文** 即可切换语言。选择房间可查看连接到该 Deco 的设备、下载和上传速率。演示中的限速、暂停上网和加速操作均为模拟，不会更改路由器设置。
 
 ## Try it offline
 
@@ -55,7 +61,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.9.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.10.0-1_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -84,7 +90,7 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.9.0-1_all.ipk
+opkg install /tmp/luci-app-orbit_0.10.0-1_all.ipk
 ```
 
 Sign in to LuCI and open **Status → Orbit**. The panel polls every five seconds while open and keeps up to 61 samples per interface and 30 link transitions in browser memory. If the menu is missing, check LuCI menu registration and rpcd permissions.

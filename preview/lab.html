@@ -310,6 +310,7 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     @media(max-width:760px){.head{display:none}.line{grid-template-columns:1fr 1fr;gap:10px;padding:15px 4px}
     .id{grid-column:1/-1}.line .rate:before{content:'↓ Download ';display:block;font-size:12px}.line .tx:before{content:'↑ Upload '}
     .links{display:grid;grid-template-columns:repeat(2,1fr)}.links button{min-width:0;font-size:13px;padding:8px}.filters input{flex-basis:100%}select{flex:1;min-width:110px}}
+    @media(max-width:880px){:host(:lang(zh)) .line .rate:before{content:'↓ 下载 '}:host(:lang(zh)) .line .tx:before{content:'↑ 上传 '}}
     </style><div class=bar><h2>Devices</h2><small id=time></small></div>
     <div id=nodes class=links></div>
     <div class=filters><input type=search placeholder="Search device, room, IP or MAC" aria-label="Search devices">

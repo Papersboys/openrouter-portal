@@ -110,7 +110,7 @@ function decoManager({root,choose,esc,label,live,send}){
             const rows=system.radios||[];
             return '<div class=row><h3>Wireless networks</h3>'+(rows.length?'<button id=ssids>'+(reveal?'Hide':'Show')+' network names</button>':'')+'</div><div class=radio>'+
                 (rows.map(r=>'<div class=sheet><div class=row><b>'+esc(band(r.band))+(r.guest?' · Guest':'')+'</b>'+state(r.enabled)+'</div>'+
-                (reveal?'<p>'+esc(r.ssid||'Name unavailable')+'</p>':'')+
+                (reveal?'<p class=ssid translate=no>'+esc(r.ssid||'Name unavailable')+'</p>':'')+
                 '<p>'+esc([r.channel?'Channel '+r.channel:'',r.width].filter(Boolean).join(' · ')||(r.guest?'Guest network':r.band==='mlo'?'Multi-Link Operation':r.band==='iot'?'IoT network':'Channel unavailable'))+'</p></div>').join('')||'<p>No wireless settings reported by this controller.</p>')+
                 '</div><p>Use the Deco app to change wireless settings. Orbit never saves Wi-Fi passwords.</p>';
         }

@@ -66,12 +66,17 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     [hidden]{display:none!important}
     @container(max-width:1020px){.top{flex-wrap:wrap;gap:0;padding-top:13px;margin-bottom:17px}.top nav{width:100%;order:3;gap:6px;justify-content:space-between}.top nav button{min-height:50px;font-size:13px;padding:0 3px}.brand{font-size:20px}.brand svg{width:28px}.top nav svg{width:16px}.top #stamp{font-size:11px}.top nav button{gap:5px}}
     @container(max-width:510px){.top nav svg{display:none}.top nav{gap:1px}.top nav button{font-size:12px}#stamp{max-width:65%}}
+    #language{font-size:13px;white-space:nowrap;color:var(--mint);padding:6px 11px;margin-left:12px}
+    .top{column-gap:clamp(10px,2vw,34px)}
+    @container(max-width:1020px){.top{column-gap:5px}#language{margin-left:5px}}
+    @container(max-width:415px){#stamp{max-width:43%;font-size:10px;line-height:1.35}#language{padding:5px 8px;font-size:12px}}
     </style><article class="${url?'embedded':''}">
     <header class=top><div class=brand><svg aria-hidden="true" viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="12" stroke="#52e5cf" stroke-width="4"/><ellipse cx="18" cy="18" rx="19" ry="6" transform="rotate(-37 18 18)" stroke="#949fff" stroke-width="2"/><circle cx="30" cy="8" r="3" fill="white"/></svg>Orbit</div>
-    <nav aria-label="Primary"></nav><small id=stamp></small></header>
+    <nav aria-label="Primary"></nav><small id=stamp></small><button type=button id=language translate=no>中文</button></header>
     <div id=routerHead hidden><h2>Router</h2><p id=board></p><nav id=routerNav aria-label="Router tools"></nav></div>
     <input hidden placeholder="Search leases by host, IP or MAC" aria-label="Search leases">
     <div id=body></div><div id=tools></div></article>`;
+    orbitLanguage(root,!url);
     const labels = ['Traffic','Leases','SQM','Health','Tools','Overview','Inventory','Devices','Network map','Deco'];
     const events=[], policies=new Map();
     const choose=(i,iface)=>{
