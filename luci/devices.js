@@ -1,5 +1,5 @@
 // This table is shared by the static export, the simulator and the LuCI view.
-function clientTable(host, feed, mode='snapshot',onTrace=null){
+function clientTable(host, feed, mode='snapshot',onTrace=null,send=null){
     const root=host.attachShadow({mode:'open'});
     const $=selector=>root.querySelector(selector);
     const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -34,6 +34,7 @@ function clientTable(host, feed, mode='snapshot',onTrace=null){
     <select id=order aria-label="Order devices"><option value=total>Most traffic</option><option value=down>Download</option><option value=up>Upload</option><option value=name>Device name</option><option value=node>Mesh node</option><option value=band>Connection</option></select></div>
     <div class="bar legend"><span id=count aria-live=polite></span><span>KB/s · Measured traffic at capture</span></div>
     <div class="line head"></div><div id=rows></div><div class=foot id=note></div>`;
+    const bindControls=controlDialog(root,mode,send,esc);
     const keys=['name','node','band','down','up'];
     const headings=['Device','Mesh node','Connection','↓ Download','↑ Upload'];
     keys.forEach((k,i)=>{
@@ -41,6 +42,7 @@ function clientTable(host, feed, mode='snapshot',onTrace=null){
         b.onclick=()=>{reverse=k===sort?!reverse:false;sort=k;$('#order').value=k;render()};
         $('.head').append(b);
     });
+    $('.head').insertAdjacentHTML('beforeend','<small>Controls</small>');
     const colors=['#6ce1cd','#9fa7ff','#f2ba72','#79c6ff','#ee92bf','#bada79'];
     const value=(r,k)=>k==='total'?(r.down??0)+(r.up??0):r[k];
     function render(){
@@ -80,8 +82,9 @@ function clientTable(host, feed, mode='snapshot',onTrace=null){
         }
         $('#rows').innerHTML=rows.map((c,i)=>'<div class=line><div class=id>'+(onTrace?'<button type=button data-trace="'+i+'">'+esc(c.name)+' ↗</button>':'<b>'+esc(c.name)+'</b>')+'<small>'+esc([c.ip,c.mac].filter(Boolean).join(' · '))+'</small></div>'+
             (c.node?'<span class=node style="--tone:'+colors[nodes.indexOf(c.node)%6]+'">'+esc(title(c.node))+'</span>':'<span class=muted>'+(!feed?.leases&&!c.online?'Offline':c.conflict?'Multiple reports':'Unconfirmed')+'</span>')+
-            '<span class=pill>'+esc(band(c.band))+'</span>'+speed(c.down,false)+speed(c.up,true)+'</div>').join('')||'<p>No matching devices.</p>';
+            '<span class=pill>'+esc(band(c.band))+'</span>'+speed(c.down,false)+speed(c.up,true)+'<button type=button class=manage data-control="'+i+'">Manage</button></div>').join('')||'<p>No matching devices.</p>';
         root.querySelectorAll('[data-trace]').forEach(b=>b.onclick=()=>onTrace(rows[b.dataset.trace]));
+        bindControls(rows);
         $('#note').textContent=feed?.leases?'Only DHCP leases are available. Connect the Deco collector for mesh nodes and per-device rates.':'Node and traffic readings are collected sequentially. A dash means no reading. Zero means no traffic reported at that moment.';
     }
     $('input').oninput=render;$('#scope').onchange=()=>{if(['all','offline'].includes($('#scope').value))room='';render()};$('#order').onchange=()=>{sort=$('#order').value;reverse=false;render()};

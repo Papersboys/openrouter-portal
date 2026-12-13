@@ -50,11 +50,11 @@ These projects informed the interaction design. None needs to run on the router.
 
 ## OpenWrt panel and experimental LuCI package
 
-Run `python3 luci/build.py` followed by `node tests/check.mjs` from the repository root. The builder syncs the OpenWrt tab in preview/index.html and creates work/luci-app-orbit_0.3.0-1_all.ipk. The standalone preview uses examples. The package contains the Orbit status panel, menu, read ACL and optional Deco collector source. It excludes the simulator and all private inventory. No credentials are needed to build it.
+Run `python3 luci/build.py` followed by `node tests/check.mjs` from the repository root. The builder syncs the OpenWrt tab in preview/index.html and creates work/luci-app-orbit_0.4.0-1_all.ipk. The standalone preview uses examples. The package contains the Orbit status panel, menu, read ACL, authenticated control endpoint and optional Python services. It excludes the simulator and all private inventory. No credentials are needed to build it.
 
 The target is LuCI on OpenWrt 21.02 with luci-base, rpcd-mod-luci and a modern browser. Status → Orbit polls system, netifd, device counters, IPv4 leases and optional SQM configuration every five seconds while open. History stays in browser memory for up to 61 samples per interface. Counter resets, missing data and long gaps are shown as gaps. The calculator makes no changes. Tools opens existing LuCI pages, which may require additional privileges. No SSH service, cloud account or background monitor is added.
 
-Device installation remains unverified on GL.iNet firmware. Check installed dependencies, package policy and menu compatibility before deployment. The package has no post-install hooks. LuCI menu caches and rpcd ACLs may need a reload before the entry appears. Removing luci-app-orbit removes its four packaged files. Do not force dependencies or replace vendor firmware.
+Device installation remains unverified on GL.iNet firmware. Check installed dependencies, package policy and menu compatibility before deployment. The package has no post-install hooks. LuCI menu caches and rpcd ACLs may need a reload before the entry appears. Removing luci-app-orbit removes its six packaged files. Do not force dependencies or replace vendor firmware.
 
 Source references for the 21.02 branch
 - [LuCI network API](https://github.com/openwrt/luci/blob/openwrt-21.02/modules/luci-base/htdocs/luci-static/resources/network.js)
@@ -83,3 +83,14 @@ python3 /usr/share/orbit/deco.py MAIN_DECO_IP --certificate /path/to/verified-de
 ```
 
 Each successful sweep atomically replaces the snapshot. The collector waits 60 seconds before starting another. Stop with Ctrl+C. Remove the snapshot separately when decommissioning. The collector and pinned certificate path have not been tested on the Flint itself. Local tests use python3 -m unittest discover -s tests and node tests/check.mjs after building.
+
+
+## Devices · 0.4 · Optional per-client controls
+
+Choose Manage on a device. Pick a download / upload preset in Mbps or enter custom rates. Orbit converts Mbps to the GL.iNet panel's KB/s with a factor of 125. Blank means unlimited for one direction. Clear limits removes the whole cap. Pause adds only that MAC to the existing GL.iNet blocklist. To resume, find the same device under All devices, open Manage and choose Resume internet. Pausing may leave Wi-Fi associated. If the device disappears, use GL.iNet Clients → Access Control → Blocklist. Rules belong to the router and can outlast the Orbit process. A changed private MAC can produce a new identity.
+
+The standalone HTML simulates all actions in memory. The LuCI build requires a root session, a CSRF-checked POST and a separately started local control service. Without the service all writes are unavailable. No settings are changed by installation. The service uses the GL.iNet 4.8.1 local JSON-RPC interface on loopback, a root-only Unix socket, Python 3 and passlib. Confirm compatibility and trusted local administration access before running `python3 /usr/share/orbit/controls.py` in an interactive router terminal. Enter the Flint password only at the prompt. No password is stored. Restart on session expiry. Stop with Ctrl+C. Do not expose administration ports to the internet.
+
+Only restrictions on a different online client with a matching IP, unique MAC and identifiable admin peer are supported. Recognized mesh hostnames are excluded from new restrictions. Device names are not authoritative, so check the MAC and IP at confirmation. The service does not change network acceleration, global access mode or any other device. Policy readback confirms configuration, not measured performance. This version supports blocklist mode and checks acceleration before setting caps. It does not schedule pauses or enforce client-count quotas.
+
+Validation used real read-only GL.iNet data and simulated changes, including stale-state rejection and failed readback. Installation, loopback login, firmware writes and enforcement remain unverified. See [GL.iNet client controls](https://docs.gl-inet.com/router/en/4/interface_guide/clients/) and [network acceleration limitations](https://docs.gl-inet.com/router/en/4/interface_guide/network_acceleration/).

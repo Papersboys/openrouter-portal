@@ -16,7 +16,17 @@ const reads = [
 return view.extend({
     render: function() {
         const host = document.createElement('div');
-        const update = orbitPanel(host, path => L.url('admin', ...path.split('/')));
+        async function control(payload) {
+            const res=await fetch(L.url('admin','orbit_control'),{
+                method:'POST', credentials:'same-origin', redirect:'error',
+                body:new URLSearchParams({token:L.env.token,payload:JSON.stringify(payload)})
+            });
+            if(!res.ok)throw Error('Orbit controls require an authenticated root session.');
+            const result=await res.json();
+            if(!result.state)throw Error(result.error||'Unable to verify the change.');
+            return result.state;
+        }
+        const update = orbitPanel(host, path => L.url('admin', ...path.split('/')), '', control);
         const calls = reads.map(([key,object,method,params=[]]) => {
             const read = rpc.declare({object,method,params,reject:true});
             return () => L.resolveDefault(key==='deco'?read('/tmp/orbit-clients.json'):key==='sqm'?read('sqm'):read(), null);

@@ -5,7 +5,7 @@ function rate(now, before, seconds) {
     return (now - before) * 8 / seconds / 1e6;
 }
 
-function orbitPanel(host, url, snapshotLabel='') {
+function orbitPanel(host, url, snapshotLabel='', send=null) {
     const root = host.attachShadow({mode:'open'});
     const esc = v => String(v ?? '—').replaceAll('&','&amp;').replaceAll('<','&lt;')
         .replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -76,7 +76,7 @@ function orbitPanel(host, url, snapshotLabel='') {
             if(!refreshClients){
                 const box=document.createElement('div');
                 body.replaceChildren(box);
-                refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample');
+                refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample',null,send);
             }else refreshClients(feed);
             return;
         }
