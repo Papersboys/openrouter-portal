@@ -366,6 +366,8 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     :host{display:block;font:14px/1.45 system-ui,sans-serif;color:#edf3ff;--muted:#a1b1c8;--mint:#52e5cf;--violet:#abb1ff}
     *{box-sizing:border-box}.bar,.filters{display:flex;align-items:center;flex-wrap:wrap;gap:9px}.bar{justify-content:space-between}
     .actions .deviceVpn{padding:7px 5px;flex:none}.deviceVpn[aria-pressed=true]{background:#16403e;color:#78ebd7}
+    .line .vpnBadge{display:block;width:fit-content;max-width:100%;margin-top:6px;padding:3px 7px;overflow-wrap:anywhere;
+        color:#78ebd7;background:#123337;border:1px solid #28605e;border-radius:7px;font-size:12px;font-weight:600}
     .muted,small{color:var(--muted)}small{font-size:12px}h2{margin:0;font-size:23px;letter-spacing:-.7px}
     .links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr));grid-auto-rows:1fr;gap:9px;margin:18px 0}
     .links button{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto 1fr auto;min-width:0;text-align:left}
@@ -403,7 +405,7 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     @media(max-width:880px){:host(:lang(zh)) .line .rate:before{content:'↓ 下载 '}:host(:lang(zh)) .line .tx:before{content:'↑ 上传 '}}
     </style><div class=bar><h2>Devices</h2><small id=time></small></div>
     <div id=nodes class=links></div>
-    <div class=filters><input type=search placeholder="Search device, room, IP or MAC" aria-label="Search devices">
+    <div class=filters><input type=search placeholder="${vpn?'Search device, room, IP, MAC or VPN policy':'Search device, room, IP or MAC'}" aria-label="Search devices">
     <select id=scope aria-label="Device status"><option value=online>Online</option><option value=active>Moving data</option><option value=offline>Offline</option><option value=all>All devices</option></select>
     <select id=order aria-label="Order devices"><option value=total>Most traffic</option><option value=down>Download</option><option value=up>Upload</option><option value=lanMs>LAN latency</option><option value=name>Device name</option><option value=node>Mesh node</option><option value=band>Connection</option></select></div>
     <div class="bar legend"><span id=count aria-live=polite></span><span id=pathInfo></span></div>
@@ -456,8 +458,9 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
         }
         const q=$('input').value.toLowerCase().trim(),scope=$('#scope').value;
         $('#scope').hidden=!!feed?.leases;
+        const routes=new Map(clients.map(c=>[c,vpn?.activeLabels(c.mac)||[]]));
         const rows=clients.filter(c=>(!room||c.node===room)&&(feed?.leases||scope==='all'||(scope==='offline'?!c.online:scope==='active'?c.online&&value(c,'total')>0:c.online))&&
-            [c.name,c.ip,c.mac,c.node,title(c.node),band(c.band)].join(' ').toLowerCase().includes(q));
+            [c.name,c.ip,c.mac,c.node,title(c.node),band(c.band),...routes.get(c)].join(' ').toLowerCase().includes(q));
         rows.sort((a,b)=>{
             const av=value(a,sort),bv=value(b,sort);
             if(av==null||bv==null)return Number(av==null)-Number(bv==null);
@@ -481,9 +484,21 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
             const level=ms<10?'low':ms<50?'mid':'high';
             return '<span class="rtt '+level+'">'+ms.toFixed(1)+' <small>ms</small><i style="width:'+Math.max(3,Math.min(100,ms))+'%"></i></span>';
         }
-        $('#rows').innerHTML=rows.map((c,i)=>'<div class=line><div class=id>'+(onTrace?'<button type=button data-trace="'+i+'">'+esc(c.name)+' ↗</button>':'<b>'+esc(c.name)+'</b>')+'<small>'+esc([c.ip,c.mac].filter(Boolean).join(' · '))+'</small></div>'+
+        function vpnBadges(c,i){
+            const labels=routes.get(c);
+            if(!labels.length)return '';
+            return '<div id="vpnRoute'+i+'">'+labels.map(label=>'<span class=vpnBadge><span>VPN policy</span> '+
+                '<span translate=no>'+esc(label)+'</span></span>').join('')+'</div>';
+        }
+        function vpnButton(c,i){
+            if(!vpn)return '';
+            const active=routes.get(c).length>0;
+            return '<button type=button class=deviceVpn data-vpn="'+i+'" aria-label="VPN · '+esc(c.name)+
+                '" aria-pressed="'+active+'"'+(active?' aria-describedby="vpnRoute'+i+'"':'')+'>'+(active?'✓ VPN':'VPN')+'</button>';
+        }
+        $('#rows').innerHTML=rows.map((c,i)=>'<div class=line><div class=id>'+(onTrace?'<button type=button data-trace="'+i+'">'+esc(c.name)+' ↗</button>':'<b>'+esc(c.name)+'</b>')+'<small>'+esc([c.ip,c.mac].filter(Boolean).join(' · '))+'</small>'+vpnBadges(c,i)+'</div>'+
             '<div class=path>'+(c.node?'<span class=node style="--tone:'+colors[nodes.indexOf(c.node)%6]+'">'+esc(title(c.node))+'</span>':'<span class=muted>'+(!feed?.leases&&!c.online?'Offline':c.conflict?'Multiple reports':'Unconfirmed')+'</span>')+
-            '<small>'+esc(band(c.band))+'</small></div>'+speed(c.down,false)+speed(c.up,true)+latency(c)+'<div class=actions>'+(vpn?'<button type=button class=deviceVpn data-vpn="'+i+'" aria-label="VPN · '+esc(c.name)+'" aria-pressed="'+vpn.included(c.mac)+'">'+(vpn.included(c.mac)?'✓ VPN':'VPN')+'</button>':'')+'<button type=button class=boost data-boost="'+i+'"></button><button type=button class=manage data-control="'+i+'">Manage</button></div></div>').join('')||'<p>No matching devices.</p>';
+            '<small>'+esc(band(c.band))+'</small></div>'+speed(c.down,false)+speed(c.up,true)+latency(c)+'<div class=actions>'+vpnButton(c,i)+'<button type=button class=boost data-boost="'+i+'"></button><button type=button class=manage data-control="'+i+'">Manage</button></div></div>').join('')||'<p>No matching devices.</p>';
         root.querySelectorAll('[data-trace]').forEach(b=>b.onclick=()=>onTrace(rows[b.dataset.trace]));
         if(vpn)root.querySelectorAll('[data-vpn]').forEach(b=>b.onclick=()=>vpn.open(rows[b.dataset.vpn],render));
         boost.bind(rows,clients,stale,bindControls(rows));
@@ -492,7 +507,11 @@ function clientTable(host, feed, mode='snapshot',onTrace=null,send=null,initialR
     $('input').oninput=render;$('#scope').onchange=()=>{if(['all','offline'].includes($('#scope').value))room='';render()};$('#order').onchange=()=>{sort=$('#order').value;reverse=false;render()};
     render();
     if(vpn)vpn.refresh(render);
-    const update=next=>{feed=next;render()};
+    const update=next=>{
+        feed=next;
+        render();
+        if(vpn&&mode==='live'&&!document.hidden)vpn.refresh(render);
+    };
     update.position=()=>({room,scope:$('#scope').value,order:sort,reverse,query:$('input').value});
     return update;
 }

@@ -197,6 +197,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
     .vpnPage .row b{overflow-wrap:anywhere;max-width:100%}.vpnPage select:disabled,.vpnPage button:disabled{opacity:.55;cursor:default}
     .vpnPage .modeTag{width:fit-content}.vpnPage #vpnReview:not(:empty){padding:14px 18px;margin-top:15px;border:1px solid #827049;background:#151f30;border-radius:14px}
     .vpnPage #vpnReview .row{margin:7px 0}.vpnPage #vpnReview h3{margin-top:0}
+    .activeVpn{margin:12px 0;padding:10px 12px;background:#123337;border:1px solid #28605e;color:var(--mint);border-radius:10px}
     .policyPicker{display:grid;gap:6px;margin:14px 0;max-width:100%;min-width:0}
     .policyPicker select,.policyPicker input{min-width:0;width:100%;color:inherit;background:#172639;border:1px solid #394e68;border-radius:9px;font:inherit;padding:11px}
     #reviewPolicy,#activatePolicy{color:#052a25;background:#62ddc6}
@@ -331,7 +332,7 @@ function orbitPanel(host, url, snapshotLabel='', send=null, probe={internet:fals
                 summary.id='deviceWan';
                 body.replaceChildren(summary,box);
                 refreshClients=clientTable(box,feed,url?'live':snapshotLabel?'snapshot':'sample',null,send,roomFilter,map.label,policies,settings.defaults(),{
-                    included:vpn.included,
+                    activeLabels:vpn.activeLabels,
                     open:(c,render)=>vpn.device(root,c,current.vpn,render),
                     refresh:render=>vpn.refresh(current.vpn,render)
                 },resume);

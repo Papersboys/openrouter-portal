@@ -37,11 +37,27 @@ function vpnView({send,live,esc,choose}){
             '</div></fieldset>';
     }
     const matches=(p,mac)=>p.enabled&&(p.members==null||p.members.includes(mac));
+    // Resolve each matching rule against its own peer, even while the
+    // dialog is inspecting another saved policy for the same device.
+    function policyLabel(state,p){
+        const peer=state.profiles?.find(v=>v.id===p.selected);
+        const profile=peer?.name||('WireGuard #'+p.selected);
+        const name=p.name&&p.name!==profile?p.name+' → ':'';
+        return (p.tunnel!=null?'#'+p.tunnel+' · ':'')+name+profile;
+    }
+    function activeLabels(state,mac){
+        if(!state||state.empty)return [];
+        return (state.policies||[state]).filter(p=>matches(p,mac?.toUpperCase())).map(p=>policyLabel(state,p));
+    }
+    function activeSummary(s,mac){
+        return activeLabels(s,mac).map(label=>'<div class="row activeVpn"><span>Active VPN policy</span>'+
+            '<b translate=no>'+esc(label)+'</b></div>').join('');
+    }
     function picker(s){
         if(!s.policies)return '';
         return '<label class=policyPicker>VPN policy<select class=policySelect>'+
             s.policies.map(p=>'<option translate=no value="'+p.tunnel+'" '+(s.tunnel===p.tunnel?'selected':'')+'>'+
-                '#'+p.tunnel+' · '+esc(p.name)+' · '+esc(s.profiles.find(v=>v.id===p.selected)?.name)+'</option>').join('')+
+                esc(policyLabel(s,p))+'</option>').join('')+
             '</select></label>';
     }
     function mount(body,feed,resume){
@@ -252,11 +268,21 @@ function vpnView({send,live,esc,choose}){
     }
     let last=null;
     const summary=s=>s.members==null?'All devices':s.members.length===1?'1 device':s.members.length+' devices';
-    mount.included=mac=>!!last&&!last.empty&&(last.policies||[last]).some(p=>matches(p,mac?.toUpperCase()));
+    mount.activeLabels=mac=>activeLabels(last,mac);
+    mount.included=mac=>mount.activeLabels(mac).length>0;
+    let refreshing=false;
     mount.refresh=async(feed,render)=>{
-        try{last=live?await send({action:'vpn-status'}):draft||feed}
-        catch{last=null}
-        render();
+        if(refreshing)return;
+        refreshing=true;
+        const before=last;
+        let next;
+        try{next=live?await send({action:'vpn-status'}):draft||feed}
+        catch{next=null}
+        finally{refreshing=false}
+        // A newer modal read or write takes precedence over a background poll.
+        if(last!==before)return;
+        last=next;
+        if(before!==next&&(!next?.revision||before?.revision!==next.revision))render();
     };
     mount.device=async(root,c,feed,render)=>{
         const modal=document.createElement('dialog');
@@ -309,7 +335,7 @@ function vpnView({send,live,esc,choose}){
                         last=created;
                         render();
                         show('<p class=good role=status>'+(enabled?'Policy created and enabled.':'Policy saved and verified. VPN remains off for this policy.')+'</p>'+
-                            '<b translate=no>'+esc(title)+'</b><p translate=no>'+caption(profile)+'</p>'+
+                            (enabled?activeSummary(created,mac):'<b translate=no>'+esc(title)+'</b><p translate=no>'+caption(profile)+'</p>')+
                             (enabled?'<div class=row><span>Handshake</span><b>'+esc(created.health)+'</b></div>':'')+
                             '<button id=showPolicy>View policy</button>');
                         field('#showPolicy').onclick=()=>loadDevice(created.tunnel);
@@ -370,7 +396,7 @@ function vpnView({send,live,esc,choose}){
                     saved?'Enabling this policy routes only this device through the selected profile.':
                     'This replaces the inactive rule’s device selection and starts the tunnel for this device only.';
                 show('<b class=modeTag>'+(live?'Live router':'Simulation only · No router changes')+'</b>'+
-                    picker(s)+
+                    activeSummary(s,mac)+picker(s)+
                     (canChoose?profileChoices(s,'deviceProfile','VPN profile'):
                         '<div class=row><h3>Selected profile</h3><span translate=no>'+caption(profile)+'</span></div>')+
                     (s.enabled?'<p>All devices on this tunnel share one profile.</p>':'')+
@@ -399,8 +425,8 @@ function vpnView({send,live,esc,choose}){
                         }
                         render();
                         show('<p class=good role=status>'+(live?'Configuration read back. Check handshake status.':'Simulation updated')+'</p>'+
-                            '<b>'+(mount.included(mac)?'Included':'Not included')+'</b> · <span translate=no>'+
-                            caption(last.profiles.find(p=>p.id===last.selected))+'</span>'+
+                            (mount.included(mac)?activeSummary(last,mac):'<b>Not included</b> · <span translate=no>'+
+                                caption(last.profiles.find(p=>p.id===last.selected))+'</span>')+
                             (live?'<div class=row><span>Handshake</span><b>'+esc(last.health)+'</b></div>'+
                                 refreshButton:''));
                         if(live)readAgain(s.tunnel);

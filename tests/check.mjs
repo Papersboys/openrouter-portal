@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const read=file=>readFileSync(file,'utf8');
-const pkg=readFileSync('work/luci-app-orbit_0.19.0-16_all.ipk');
+const pkg=readFileSync('work/luci-app-orbit_0.19.0-17_all.ipk');
 const extract=(input,name)=>execFileSync('tar',['-xzOf','-','./'+name],{input});
 const files=extract(pkg,'data.tar.gz');
 // opkg does not create missing parents when unpacking regular files.
@@ -641,3 +641,50 @@ for(const empty of [false,true]){
     assert(dialog.innerHTML.includes('Policy created and enabled.'));
 }
 console.log('A missing device policy opens setup and supports reviewed creation with activation');
+
+{
+    const fields=new Map(),calls=[];
+    const dialog={open:true,showModal(){},querySelector(key){
+        if(!fields.has(key))fields.set(key,{});
+        return fields.get(key);
+    }};
+    const mac='02:00:00:00:AA:BB';
+    const profiles=[{id:1,name:'East'},{id:2,name:'West'}];
+    const active={tunnel:7,enabled:true,name:'Work',members:[mac],selected:1};
+    const saved={tunnel:8,enabled:false,name:'West',members:[mac],selected:2};
+    const policies=[active,saved];
+    let revision='first';
+    const make=new Function('document',panel+';return vpnView')({createElement:()=>dialog});
+    const ui=make({live:true,esc:String,send:async req=>{
+        calls.push(req.action);
+        if(!revision)throw Error('Unavailable');
+        return {revision,profiles,policies,direct:true,writable:true,...(req.tunnel===8?saved:active)};
+    }});
+    let renders=0;
+    const refresh=()=>ui.refresh(null,()=>renders++);
+    await refresh();
+    assert.deepEqual(ui.activeLabels(mac.toLowerCase()),['#7 · Work → East']);
+    assert.deepEqual(ui.activeLabels(clientVpn.mac),[]);
+    await refresh();
+    assert.equal(renders,1);
+    await ui.device({append(){}},{...clientVpn,mac},null,()=>{});
+    await fields.get('.policySelect').onchange({target:{value:'8'}});
+    assert(dialog.innerHTML.includes('Active VPN policy</span><b translate=no>#7 · Work → East'));
+    assert(dialog.innerHTML.includes('Saved but disabled'));
+    assert.equal(translate('Active VPN policy'),'已启用的 VPN 策略');
+    active.enabled=false;
+    saved.enabled=true;
+    revision='second';
+    await refresh();
+    assert.deepEqual(ui.activeLabels(mac),['#8 · West']);
+    assert.equal(renders,2);
+    delete saved.members;
+    revision='all';
+    await refresh();
+    assert.deepEqual(ui.activeLabels(clientVpn.mac),['#8 · West']);
+    revision=null;
+    await refresh();
+    assert.deepEqual(ui.activeLabels(mac),[]);
+    assert(calls.every(action=>action==='vpn-status'));
+    console.log('Active VPN labels follow matching policies, profile changes and status errors independently of the picker');
+}

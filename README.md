@@ -20,7 +20,7 @@ The login screen comes from the router package. All dashboard screenshots use th
 
 ## Flint 2 test results
 
-**Experimental build 0.19.0-16** was installed on a GL-MT6000 running GL.iNet firmware 4.8.1 with OpenWrt 21.02-SNAPSHOT. All twelve installed files matched the package checksums.
+**Experimental build 0.19.0-17** was installed on a GL-MT6000 running GL.iNet firmware 4.8.1 with OpenWrt 21.02-SNAPSHOT. All twelve installed files matched the package checksums.
 
 | Feature | Verified on this setup |
 | --- | --- |
@@ -131,6 +131,10 @@ Select a linked WireGuard policy to inspect it below. Opening a card leaves rout
 
 ## VPN for individual devices
 
+**Devices** shows the enabled VPN policy ID, name and WireGuard profile below each matching device. Search by policy name, ID or profile. While the live device list is visible, Orbit checks for policy changes on each five-second refresh. The dialog keeps the active policy separate from the policy you select for inspection. An enabled rule does not prove traffic is crossing the tunnel.
+
+**设备** 列表会在设备名下显示已启用的 VPN 策略编号、名称和线路。策略与线路同名时只显示一次。可按策略编号、名称或线路搜索。打开其他策略查看时，弹窗仍会标明当前启用的策略。
+
 Open **Devices → VPN** next to an online device. If a dedicated policy already exists, select it and choose **Enable this policy**. Otherwise Orbit opens the new policy form. Choose a saved WireGuard profile, check the suggested name and select **Review policy → Create and enable**. Use **Save disabled policy** to defer activation. The first rule requires one configured WireGuard group and a direct default route in policy mode.
 
 Orbit saves the new rule disabled with the kill switch on, verifies the profile and single-device scope, then checks the device again before enabling the rule. If confirmation fails, refresh the status before retrying. Orbit keeps a verified rule even if activation fails. Only one active policy may cover a device. Disable the old policy before enabling an overlapping one.
@@ -172,7 +176,7 @@ node tests/check.mjs
 python3 -m unittest discover -s tests
 ```
 
-The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.19.0-16_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
+The [builder](luci/build.py) regenerates both HTML previews and writes `work/luci-app-orbit_0.19.0-17_all.ipk`. Edit the sources in [luci/](luci/) and rebuild before committing changes to the previews.
 
 For an additional Lua 5.1 controller test with mocked LuCI and sockets, run `uv run --no-project --with lupa python tests/check_luci.py`.
 
@@ -203,7 +207,7 @@ Check that the firmware supports local IPK installation, `luci-base`, and `rpcd-
 For a compatible test router, copy the built IPK to `/tmp` and run the following command in a router terminal.
 
 ```sh
-opkg install /tmp/luci-app-orbit_0.19.0-16_all.ipk
+opkg install /tmp/luci-app-orbit_0.19.0-17_all.ipk
 ```
 
 Open the LuCI HTTPS listener at `/orbit/` or sign in to LuCI and open **Status → Orbit**. On the tested firmware, LuCI used port 8443 for HTTPS. Verify the router certificate before entering credentials.
